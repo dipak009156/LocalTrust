@@ -58,7 +58,9 @@ export default function JobInProgress() {
         if (data.status === 'completed') {
           navigate('/customer/job-completed', { state: { bookingId } });
         }
-      } catch {}
+      } catch (err) {
+        void err;
+      }
     }, 5000);
     return () => clearInterval(interval);
   }, [bookingId, navigate]);
@@ -137,6 +139,13 @@ export default function JobInProgress() {
           <div className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 flex items-center gap-3">
             <span className="text-2xl">📍</span>
             <p className="text-sm font-semibold text-gray-700 leading-relaxed">{booking.address}</p>
+          </div>
+        )}
+
+        {booking && (
+          <div className="bg-blue-50 border border-blue-100 rounded-2xl px-4 py-3 flex items-center justify-between text-xs font-bold text-blue-900">
+            <span>🛡️ Held in Simulated Escrow</span>
+            <span className="text-sm font-black text-blue-700">₹{booking.escrow?.amount ?? booking.finalPrice ?? booking.basePrice ?? 0}</span>
           </div>
         )}
 

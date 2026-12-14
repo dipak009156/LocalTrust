@@ -15,11 +15,11 @@ export default function DisputeStatus() {
   const bookingId = location.state?.bookingId;
 
   const [dispute, setDispute] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(Boolean(bookingId));
   const [error,   setError]   = useState('');
 
   useEffect(() => {
-    if (!bookingId) { setLoading(false); return; }
+    if (!bookingId) return;
 
     const fetchDispute = () => {
       api.get(`/dispute/${bookingId}`)

@@ -23,6 +23,17 @@ export default function LiveTracking() {
   const [connected,  setConnected]  = useState(false);
   const [booking,    setBooking]    = useState(null);
   const [hasUnread,  setHasUnread]   = useState(false);
+  const [secondsAgo, setSecondsAgo] = useState(null);
+
+  useEffect(() => {
+    if (!workerPos?.updatedAt) return;
+    const updateDiff = () => {
+      setSecondsAgo(Math.max(0, Math.round((Date.now() - workerPos.updatedAt) / 1000)));
+    };
+    updateDiff();
+    const interval = setInterval(updateDiff, 2000);
+    return () => clearInterval(interval);
+  }, [workerPos?.updatedAt]);
 
   // Background check for unread chat messages
   useEffect(() => {
@@ -54,20 +65,30 @@ export default function LiveTracking() {
     return () => clearInterval(interval);
   }, [bookingId]);
 
-  // Fetch booking to get customer's lat/lng, worker phone, and price updates
+  // Fetch booking to get customer's lat/lng, worker phone, status transitions, and price updates
   useEffect(() => {
     if (!bookingId || bookingId === 'demo-booking') return;
 
     const fetchBooking = () => {
       api.get(`/user/bookings/${bookingId}`)
-        .then(r => setBooking(r.data))
+        .then(r => {
+          const data = r.data;
+          setBooking(data);
+          if (data?.status === 'in_progress') {
+            navigate('/customer/job-in-progress', { state: { bookingId } });
+          } else if (data?.status === 'completed') {
+            navigate('/customer/job-completed', { state: { bookingId } });
+          } else if (data?.status === 'cancelled') {
+            navigate('/customer/home');
+          }
+        })
         .catch(console.error);
     };
 
     fetchBooking();
-    const interval = setInterval(fetchBooking, 5000);
+    const interval = setInterval(fetchBooking, 4000);
     return () => clearInterval(interval);
-  }, [bookingId]);
+  }, [bookingId, navigate]);
 
   const handlePriceAdjustment = async (action) => {
     try {
@@ -164,21 +185,14 @@ export default function LiveTracking() {
     });
   }, [booking, workerPos]);
 
-  // ── Firebase RTDB — listen for worker location ────────────────────────────
+  // ── Live GPS listener — Firebase RTDB + REST fallback polling ─────────────
   useEffect(() => {
-    const locationRef = ref(db, `locations/${bookingId}`);
-
-    const unsubscribe = onValue(locationRef, (snapshot) => {
-      if (!snapshot.exists()) return;
-      const { lat, lng, updatedAt } = snapshot.val();
+    const applyCoords = (lat, lng, updatedAt) => {
       setWorkerPos({ lat, lng, updatedAt });
       setConnected(true);
-
       if (workerMarker.current && leafletMap.current) {
         workerMarker.current.setLatLng([lat, lng]);
         leafletMap.current.panTo([lat, lng], { animate: true, duration: 1 });
-
-        // If we have destination too, fit both in bounds
         if (destMarker.current && booking?.lat && booking?.lng) {
           leafletMap.current.fitBounds(
             [[lat, lng], [booking.lat, booking.lng]],
@@ -186,14 +200,49 @@ export default function LiveTracking() {
           );
         }
       }
-    });
+    };
 
-    return () => off(locationRef);
+    let unsubscribe = null;
+    let locationRef = null;
+    if (db && bookingId && bookingId !== 'demo-booking') {
+      try {
+        locationRef = ref(db, `locations/${bookingId}`);
+        unsubscribe = onValue(
+          locationRef,
+          (snapshot) => {
+            if (!snapshot.exists()) return;
+            const { lat, lng, updatedAt } = snapshot.val();
+            applyCoords(lat, lng, updatedAt);
+          },
+          (err) => {
+            console.warn('Firebase RTDB read skipped:', err.message);
+          }
+        );
+      } catch {
+        // Fallback polling below handles it
+      }
+    }
+
+    const pollLocation = () => {
+      if (!bookingId || bookingId === 'demo-booking') return;
+      api.get(`/booking/${bookingId}/location`)
+        .then(r => {
+          if (r.data?.lat && r.data?.lng) {
+            applyCoords(r.data.lat, r.data.lng, r.data.updatedAt);
+          }
+        })
+        .catch(() => {});
+    };
+
+    pollLocation();
+    const restInterval = setInterval(pollLocation, 3000);
+
+    return () => {
+      clearInterval(restInterval);
+      if (unsubscribe) unsubscribe();
+      if (locationRef) off(locationRef);
+    };
   }, [bookingId, booking]);
-
-  const secondsAgo = workerPos?.updatedAt
-    ? Math.round((Date.now() - workerPos.updatedAt) / 1000)
-    : null;
 
   const workerPhone = booking?.worker?.phone;
 

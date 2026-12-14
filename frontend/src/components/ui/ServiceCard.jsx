@@ -1,6 +1,6 @@
 import { useState } from 'react'
 
-export default function ServiceCard({ icon, title, price, delay = 0 }) {
+export default function ServiceCard({ icon, title, price }) {
   const [hovered, setHovered] = useState(false)
 
   return (

@@ -1,12 +1,14 @@
-import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
-import { useDispatch } from 'react-redux';
-import { useMemo } from 'react';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { useMemo, useEffect, useState } from 'react';
+import { useSelector } from 'react-redux';
 import Landing from './pages/Landing';
 import LoginPage from './pages/LoginPage';
 import Customer from './pages/Customer';
-import { setRole, logout } from './store/authSlice';
+import { setRole, loginSuccess, setPhone, setName, logout } from './store/authSlice';
 import { resetFlow } from './store/flowSlice';
 import { store } from './store/store';
+import { getToken, clearToken } from './firebase/auth';
+import api from './utils/api';
 
 import Home from './components/customer/Home';
 import Category from './components/customer/Category';
@@ -64,27 +66,73 @@ import AdminSettings from './components/admin/Settings';
  * by dispatching directly to the store, avoiding the useEffect timing gap.
  */
 function RoleBootstrap({ role, children }) {
-  // Use useMemo so it runs on the same render cycle, not after paint
   useMemo(() => {
     const auth = store.getState().auth;
     const currentRole = auth.role;
-    
+
     // If we are authenticated but the role is different, we must logout to prevent 403s
     if (auth.isAuthenticated && currentRole && currentRole !== role) {
-      localStorage.removeItem('lt_token'); // Clear the JWT
-      store.dispatch(logout());            // Reset Redux
+      clearToken();
+      store.dispatch(logout());
     }
 
     if (currentRole !== role) {
       store.dispatch(setRole(role));
       store.dispatch(resetFlow());
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [role]);
   return children;
 }
 
+/**
+ * ProtectedRoute — Ensures user has a valid session token before accessing role-scoped pages.
+ */
+function ProtectedRoute({ role, authReady, children }) {
+  const token = getToken();
+  const currentRole = useSelector(s => s.auth.role);
+  const fallback = role === 'ADMIN' ? '/admin-portal-xk92' : role === 'WORKER' ? '/join' : '/login';
+
+  if (!token) {
+    return <Navigate to={fallback} replace />;
+  }
+  if (!authReady && !currentRole) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50">
+        <div className="w-10 h-10 border-4 border-blue-600 border-t-transparent rounded-full animate-spin" />
+      </div>
+    );
+  }
+  if (currentRole && currentRole !== role) {
+    return <Navigate to={fallback} replace />;
+  }
+  return children;
+}
+
 export default function App() {
+  const [authReady, setAuthReady] = useState(() => !getToken() || store.getState().auth.isAuthenticated);
+
+  // Rehydrate session from /api/auth/me on app mount if token exists
+  useEffect(() => {
+    const token = getToken();
+    if (token && !store.getState().auth.isAuthenticated) {
+      api.get('/auth/me')
+        .then(res => {
+          const { role, data } = res.data;
+          store.dispatch(setRole(role));
+          store.dispatch(loginSuccess(data));
+          if (data?.name) store.dispatch(setName(data.name));
+          if (data?.phone) store.dispatch(setPhone(data.phone));
+        })
+        .catch(() => {
+          clearToken();
+          store.dispatch(logout());
+        })
+        .finally(() => {
+          setAuthReady(true);
+        });
+    }
+  }, []);
+
   return (
     <BrowserRouter>
       <Routes>
@@ -101,7 +149,7 @@ export default function App() {
           }
         />
 
-        {/* Worker / partner onboarding → /join */}
+        {/* Worker / partner onboarding → /join or /worker-login */}
         <Route
           path="/join"
           element={
@@ -110,8 +158,16 @@ export default function App() {
             </RoleBootstrap>
           }
         />
+        <Route
+          path="/worker-login"
+          element={
+            <RoleBootstrap role="WORKER">
+              <LoginPage />
+            </RoleBootstrap>
+          }
+        />
 
-        {/* Admin login — hidden URL, only admins should know this */}
+        {/* Admin login — portal route */}
         <Route
           path="/admin-portal-xk92"
           element={
@@ -121,8 +177,15 @@ export default function App() {
           }
         />
 
-        {/* Customer Flow inside MobileLayout via Customer layout component */}
-        <Route path="/customer" element={<Customer />}>
+        {/* Customer Flow inside ProtectedRoute */}
+        <Route
+          path="/customer"
+          element={
+            <ProtectedRoute role="USER" authReady={authReady}>
+              <Customer />
+            </ProtectedRoute>
+          }
+        >
           <Route path="home" element={<Home />} />
           <Route path="category/:id" element={<Category />} />
           <Route path="book" element={<BookingConfirm />} />
@@ -146,8 +209,15 @@ export default function App() {
           <Route index element={<Navigate to="home" replace />} />
         </Route>
 
-        {/* Worker Flow inside MobileLayout via Worker layout component */}
-        <Route path="/worker" element={<WorkerLayout />}>
+        {/* Worker Flow inside ProtectedRoute */}
+        <Route
+          path="/worker"
+          element={
+            <ProtectedRoute role="WORKER" authReady={authReady}>
+              <WorkerLayout />
+            </ProtectedRoute>
+          }
+        >
           <Route path="dashboard" element={<WorkerDashboard />} />
           <Route path="en-route" element={<EnRoute />} />
           <Route path="otp-entry" element={<OtpEntry />} />
@@ -167,8 +237,15 @@ export default function App() {
           <Route index element={<Navigate to="dashboard" replace />} />
         </Route>
 
-        {/* Admin Flow */}
-        <Route path="/admin" element={<AdminLayout />}>
+        {/* Admin Flow inside ProtectedRoute */}
+        <Route
+          path="/admin"
+          element={
+            <ProtectedRoute role="ADMIN" authReady={authReady}>
+              <AdminLayout />
+            </ProtectedRoute>
+          }
+        >
           <Route index element={<AdminDashboard />} />
           <Route path="customers" element={<AdminCustomers />} />
           <Route path="workers" element={<AdminWorkers />} />
@@ -179,9 +256,6 @@ export default function App() {
           <Route path="analytics" element={<AdminAnalytics />} />
           <Route path="settings" element={<AdminSettings />} />
         </Route>
-
-        {/* Placeholder dashboards — wire up later */}
-        <Route path="/dashboard" element={<div className="p-10 text-2xl font-bold">Customer Dashboard 🚧</div>} />
 
         {/* Catch-all */}
         <Route path="*" element={<Navigate to="/" replace />} />

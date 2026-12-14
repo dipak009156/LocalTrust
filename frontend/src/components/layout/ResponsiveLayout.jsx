@@ -1,4 +1,4 @@
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion as Motion, AnimatePresence } from 'framer-motion';
 import { useLocation } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import CustomerBottomNav from '../customer/BottomNav';
@@ -22,7 +22,7 @@ export default function ResponsiveLayout({ children, role = 'customer' }) {
         <div className="flex-1 overflow-y-auto overflow-x-hidden relative pb-16 lg:pb-0">
           <div className="max-w-7xl mx-auto min-h-full bg-white lg:shadow-sm">
             <AnimatePresence mode="wait">
-              <motion.div
+              <Motion.div
                 key={location.pathname}
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -31,7 +31,7 @@ export default function ResponsiveLayout({ children, role = 'customer' }) {
                 className="h-full"
               >
                 {children}
-              </motion.div>
+              </Motion.div>
             </AnimatePresence>
           </div>
         </div>

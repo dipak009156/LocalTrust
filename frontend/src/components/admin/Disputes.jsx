@@ -42,9 +42,10 @@ export default function Disputes() {
   };
 
   const handleConfirmSplit = () => {
+    const targetTotal = splitModalData.booking?.finalPrice ?? splitModalData.booking?.basePrice ?? 0;
     const total = parseFloat(customerRefund || 0) + parseFloat(workerRelease || 0);
-    if (total !== splitModalData.booking?.basePrice) {
-      alert(`Amounts must add up to ₹${splitModalData.booking?.basePrice}`);
+    if (Math.abs(total - targetTotal) > 0.01) {
+      alert(`Amounts must add up to ₹${targetTotal}`);
       return;
     }
     handleResolve(splitModalData.id, 'split', `Split: ₹${customerRefund} to Customer, ₹${workerRelease} to Worker`);

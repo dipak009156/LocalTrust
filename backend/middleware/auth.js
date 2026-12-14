@@ -1,10 +1,10 @@
-const jwt    = require('jsonwebtoken');
-const prisma  = require('../lib/prisma');
-const logger  = require('../utils/logger');
+const prisma = require('../lib/prisma');
+const logger = require('../utils/logger');
+const { verifyToken } = require('../lib/jwt');
 
 /**
  * requireAuth
- * Verifies the LocalTrust JWT (issued by /api/auth/verify-otp or /api/auth/admin-login).
+ * Verifies the LocalTrust JWT (issued by /api/auth/verify-otp, /api/auth/admin-login, or /api/auth/dev-bypass).
  * Attaches { id, role, uid, data } to req.user.
  */
 const requireAuth = async (req, res, next) => {
@@ -18,8 +18,8 @@ const requireAuth = async (req, res, next) => {
 
         let decoded;
         try {
-            decoded = jwt.verify(token, process.env.JWT_SECRET);
-        } catch (err) {
+            decoded = verifyToken(token);
+        } catch {
             return res.status(401).json({ message: 'Unauthorized — invalid or expired token' });
         }
 
@@ -31,6 +31,9 @@ const requireAuth = async (req, res, next) => {
         let account;
         if (role === 'USER') {
             account = await prisma.user.findUnique({ where: { id } });
+            if (account?.isBanned) {
+                return res.status(403).json({ message: 'Account banned — please contact support' });
+            }
         } else if (role === 'WORKER') {
             account = await prisma.worker.findUnique({ where: { id } });
         } else if (role === 'ADMIN') {
@@ -77,6 +80,12 @@ const requireVerifiedWorker = (req, res, next) => {
     }
     if (req.user.data.status === 'suspended' || req.user.data.status === 'banned') {
         return res.status(403).json({ message: 'Forbidden — account suspended' });
+    }
+    if (req.user.data.status !== 'verified') {
+        return res.status(403).json({
+            message: 'Account pending admin verification',
+            code: 'PENDING_VERIFICATION',
+        });
     }
     next();
 };

@@ -8,17 +8,32 @@ export default function Settings() {
   const navigate = useNavigate();
   const dispatch = useDispatch();
 
-  const [toggles, setToggles] = useState({
-    jobRequests: true,
-    reminders: true,
-    disputes: true,
-    payouts: false,
-    autoOnline: true
+  const [toggles, setToggles] = useState(() => {
+    try {
+      const saved = localStorage.getItem('lt_worker_settings');
+      if (saved) return JSON.parse(saved);
+    } catch {
+      // Ignore storage error
+    }
+    return {
+      jobRequests: true,
+      reminders: true,
+      disputes: true,
+      payouts: false,
+      autoOnline: true,
+    };
   });
 
   const handleToggle = (key) => {
-    setToggles(prev => ({ ...prev, [key]: !prev[key] }));
-    // TODO: PATCH /workers/settings
+    setToggles(prev => {
+      const next = { ...prev, [key]: !prev[key] };
+      try {
+        localStorage.setItem('lt_worker_settings', JSON.stringify(next));
+      } catch {
+        // Ignore storage error
+      }
+      return next;
+    });
   };
 
   const handleLogout = () => {

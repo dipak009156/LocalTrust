@@ -32,7 +32,7 @@ export default function SkillSelection() {
       });
       alert('Skills updated!');
       navigate('/worker/profile');
-    } catch (err) {
+    } catch {
       alert('Failed to save skills');
     } finally {
       setSaving(false);

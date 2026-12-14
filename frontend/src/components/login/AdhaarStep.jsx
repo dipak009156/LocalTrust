@@ -3,10 +3,42 @@ import { useFlow } from '../../store/useFlow';
 import { uploadFile } from '../../firebase/uploadFile';
 import api from '../../utils/api';
 
+function UploadRow({ id, icon, label, sub, capture, field, isDone, isUploading, currentProgress, onFile }) {
+  return (
+    <label htmlFor={id}
+      className={`flex items-center justify-between p-4 border-2 border-dashed rounded-2xl cursor-pointer transition-all
+        ${isDone ? 'border-green-400 bg-green-50' : 'border-slate-300 bg-slate-50 hover:border-blue-400'}`}
+    >
+      <div className="flex items-center gap-3">
+        <span className="text-2xl">{icon}</span>
+        <div>
+          <p className="text-sm font-bold text-slate-700">{label}</p>
+          <p className="text-xs text-slate-400">
+            {isUploading && currentProgress > 0 && currentProgress < 100
+              ? `Uploading ${currentProgress}%`
+              : sub}
+          </p>
+        </div>
+      </div>
+      <span className={`text-sm font-bold ${isDone ? 'text-green-600' : 'text-blue-600'}`}>
+        {isUploading && currentProgress > 0 && currentProgress < 100
+          ? <span className="text-blue-600">{currentProgress}%</span>
+          : isDone ? '✅' : capture ? 'Camera' : 'Upload'}
+      </span>
+      <input
+        type="file" id={id} accept="image/*"
+        capture={capture || undefined}
+        className="hidden"
+        onChange={(e) => onFile(field, e.target.files?.[0])}
+      />
+    </label>
+  );
+}
+
 /**
  * AadhaarStep
  * - Worker uploads Aadhaar front, back, and a live selfie
- * - Files are uploaded to Firebase Storage
+ * - Files are uploaded via backend to Cloudinary
  * - URLs are sent to POST /api/worker/kyc
  * - On success → calls submitWorkerOnboarding (saves profile + skills) → step = 'submitted'
  */
@@ -33,7 +65,6 @@ export default function AadhaarStep() {
     setUploading(true);
 
     try {
-      // 1. Upload all 3 photos to Cloudinary via Backend
       const workerUid = Date.now();
 
       const [frontUrl, backUrl, selfieUrl] = await Promise.all([
@@ -42,14 +73,12 @@ export default function AadhaarStep() {
         uploadFile(files.selfie, `kyc/worker_${workerUid}_selfie`, (p) => setProgress(prev => ({ ...prev, selfie: p }))),
       ]);
 
-      // 2. Save KYC URLs to backend
       await api.post('/worker/kyc', {
         aadhaarFront:  frontUrl,
         aadhaarBack:   backUrl,
         aadhaarSelfie: selfieUrl,
       });
 
-      // 3. Save profile + skills, then move to submitted
       await submitWorkerOnboarding();
 
     } catch (err) {
@@ -59,36 +88,6 @@ export default function AadhaarStep() {
       setUploading(false);
     }
   };
-
-  const UploadRow = ({ id, icon, label, sub, capture, field }) => (
-    <label htmlFor={id}
-      className={`flex items-center justify-between p-4 border-2 border-dashed rounded-2xl cursor-pointer transition-all
-        ${kyc[field] ? 'border-green-400 bg-green-50' : 'border-slate-300 bg-slate-50 hover:border-blue-400'}`}
-    >
-      <div className="flex items-center gap-3">
-        <span className="text-2xl">{icon}</span>
-        <div>
-          <p className="text-sm font-bold text-slate-700">{label}</p>
-          <p className="text-xs text-slate-400">
-            {uploading && progress[field] > 0 && progress[field] < 100
-              ? `Uploading ${progress[field]}%`
-              : sub}
-          </p>
-        </div>
-      </div>
-      <span className={`text-sm font-bold ${kyc[field] ? 'text-green-600' : 'text-blue-600'}`}>
-        {uploading && progress[field] > 0 && progress[field] < 100
-          ? <span className="text-blue-600">{progress[field]}%</span>
-          : kyc[field] ? '✅' : capture ? 'Camera' : 'Upload'}
-      </span>
-      <input
-        type="file" id={id} accept="image/*"
-        capture={capture || undefined}
-        className="hidden"
-        onChange={(e) => handleFile(field, e.target.files?.[0])}
-      />
-    </label>
-  );
 
   return (
     <div className="space-y-6">
@@ -101,9 +100,40 @@ export default function AadhaarStep() {
       </div>
 
       <div className="space-y-3">
-        <UploadRow id="aadhaar-front" icon="🪪" label="Aadhaar Front" sub="Clear photo of front side" field="front" />
-        <UploadRow id="aadhaar-back"  icon="🪪" label="Aadhaar Back"  sub="Clear photo of back side"  field="back" />
-        <UploadRow id="aadhaar-selfie" icon="🤳" label="Live Selfie" sub="Must match your Aadhaar photo" capture="user" field="selfie" />
+        <UploadRow
+          id="aadhaar-front"
+          icon="🪪"
+          label="Aadhaar Front"
+          sub="Clear photo of front side"
+          field="front"
+          isDone={kyc.front}
+          isUploading={uploading}
+          currentProgress={progress.front}
+          onFile={handleFile}
+        />
+        <UploadRow
+          id="aadhaar-back"
+          icon="🪪"
+          label="Aadhaar Back"
+          sub="Clear photo of back side"
+          field="back"
+          isDone={kyc.back}
+          isUploading={uploading}
+          currentProgress={progress.back}
+          onFile={handleFile}
+        />
+        <UploadRow
+          id="aadhaar-selfie"
+          icon="🤳"
+          label="Live Selfie"
+          sub="Must match your Aadhaar photo"
+          capture="user"
+          field="selfie"
+          isDone={kyc.selfie}
+          isUploading={uploading}
+          currentProgress={progress.selfie}
+          onFile={handleFile}
+        />
       </div>
 
       {error && <p className="text-red-500 text-xs font-semibold text-center">{error}</p>}

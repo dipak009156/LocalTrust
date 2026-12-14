@@ -15,19 +15,18 @@ export default function Verifications() {
   useEffect(() => {
     api.get('/admin/workers?status=all')
       .then(res => {
-        // Only include workers who have uploaded Aadhaar
-        const kycWorkers = res.data.filter(w => w.aadhaarFront);
+        const kycWorkers = res.data.filter(w => w.aadhaarFront || w.aadhaarVerified || w.kycRejectedReason);
         setItems(kycWorkers);
-        setPendingVerifications(kycWorkers.filter(w => !w.aadhaarVerified).length);
+        setPendingVerifications(kycWorkers.filter(w => w.aadhaarFront && !w.aadhaarVerified).length);
       })
       .catch(console.error)
       .finally(() => setLoading(false));
   }, [setPendingVerifications]);
 
-  const filtered = items.filter(v => 
-    tab === 'Pending' ? !v.aadhaarVerified && v.status !== 'rejected' :
-    tab === 'Approved' ? v.aadhaarVerified :
-    v.status === 'rejected'
+  const filtered = items.filter(v =>
+    tab === 'Pending'  ? (Boolean(v.aadhaarFront) && !v.aadhaarVerified) :
+    tab === 'Approved' ? Boolean(v.aadhaarVerified) :
+    (Boolean(v.kycRejectedReason) && !v.aadhaarVerified && !v.aadhaarFront)
   );
 
   const handleApprove = async (id) => {
@@ -46,8 +45,16 @@ export default function Verifications() {
 
   const handleConfirmReject = async () => {
     try {
-      await api.patch(`/admin/workers/${rejectModalData}/reject`, { reason: rejectReason + ' - ' + rejectNotes });
-      setItems(items.map(i => i.id === rejectModalData ? { ...i, aadhaarVerified: false, status: 'rejected' } : i));
+      const reason = rejectNotes ? `${rejectReason} - ${rejectNotes}` : rejectReason;
+      await api.patch(`/admin/workers/${rejectModalData}/reject`, { reason });
+      setItems(items.map(i => i.id === rejectModalData ? {
+        ...i,
+        aadhaarVerified: false,
+        aadhaarFront: null,
+        aadhaarBack: null,
+        aadhaarSelfie: null,
+        kycRejectedReason: reason,
+      } : i));
       setPendingVerifications(prev => prev > 0 ? prev - 1 : 0);
       setRejectModalData(null);
       setRejectReason('Failed Aadhaar');
@@ -80,7 +87,9 @@ export default function Verifications() {
         </div>
 
         <div className="flex-1 overflow-auto p-6 flex flex-col gap-6 bg-slate-50/30">
-          {filtered.length === 0 ? (
+          {loading ? (
+            <div className="flex items-center justify-center h-48 text-slate-400 font-medium">Loading verifications...</div>
+          ) : filtered.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-full text-center text-slate-400">
               <svg className="w-16 h-16 mb-4 text-slate-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
               <h3 className="text-xl font-bold text-slate-600 mb-1">No {tab.toLowerCase()} verifications</h3>
@@ -103,9 +112,11 @@ export default function Verifications() {
                       <p className="text-xs font-bold text-slate-500 uppercase tracking-wide mb-1">Skill Test Score</p>
                       <div className="flex items-center gap-3">
                         <div className="flex-1 h-3 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
-                          <div className="h-full bg-green-500 rounded-full" style={{ width: `${85}%` }}></div>
+                          <div className="h-full bg-green-500 rounded-full" style={{ width: `${v.skills?.[0]?.testScore ?? 0}%` }}></div>
                         </div>
-                        <span className="font-black text-slate-900 text-sm">{85}%</span>
+                        <span className="font-black text-slate-900 text-sm">
+                          {v.skills?.[0]?.testScore != null ? `${v.skills[0].testScore}%` : 'N/A'}
+                        </span>
                       </div>
                     </div>
                     <div>

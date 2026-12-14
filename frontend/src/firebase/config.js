@@ -1,13 +1,24 @@
 import { initializeApp } from 'firebase/app';
 import { getDatabase } from 'firebase/database';
 
-// Only RTDB is needed — Auth and Storage are replaced by JWT + Cloudinary
-const firebaseConfig = {
-    apiKey:      import.meta.env.VITE_FIREBASE_API_KEY,
-    projectId:   import.meta.env.VITE_FIREBASE_PROJECT_ID,
-    databaseURL: import.meta.env.VITE_FIREBASE_DATABASE_URL,
-};
+const apiKey = import.meta.env.VITE_FIREBASE_API_KEY;
+const projectId = import.meta.env.VITE_FIREBASE_PROJECT_ID;
+const databaseURL = import.meta.env.VITE_FIREBASE_DATABASE_URL;
 
-const app = initializeApp(firebaseConfig);
+const hasFirebaseConfig = Boolean(
+    apiKey && apiKey !== 'replace-me' &&
+    databaseURL && databaseURL !== 'replace-me'
+);
 
-export const db = getDatabase(app);   // Realtime Database — live GPS tracking only
+let db = null;
+if (hasFirebaseConfig) {
+    try {
+        const app = initializeApp({ apiKey, projectId, databaseURL });
+        db = getDatabase(app);
+    } catch (err) {
+        console.warn('Firebase RTDB init skipped:', err.message);
+        db = null;
+    }
+}
+
+export { db, hasFirebaseConfig };

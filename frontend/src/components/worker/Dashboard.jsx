@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useSelector } from 'react-redux';
 import { useWorker } from '../../context/WorkerContext';
 import {
@@ -7,6 +7,7 @@ import {
   ChevronRight, DollarSign, Zap, RefreshCw
 } from 'lucide-react';
 import api from '../../utils/api';
+import { detectCurrentLocation } from '../../utils/location';
 
 const CATEGORY_ICONS = {
   'Plumbing':   '🚰', 'Electrical': '⚡', 'Cleaning': '🧹',
@@ -16,86 +17,114 @@ const CATEGORY_ICONS = {
 export default function Dashboard() {
   const navigate  = useNavigate();
   const auth      = useSelector(s => s.auth);
-  const { isOnline, setIsOnline, activeBooking, setActiveBooking, refreshActiveBooking } = useWorker();
+  const { isOnline, setIsOnline, activeBooking, setActiveBooking, workerInfo, refreshActiveBooking } = useWorker();
 
-  const [pendingJobs, setPendingJobs]   = useState([]);
-  const [earnings, setEarnings]         = useState(null);
-  const [jobLoading, setJobLoading]     = useState(false);
-  const [availability, setAvailability] = useState(false);
-  const [toggling, setToggling]         = useState(false);
+  const [pendingJobs, setPendingJobs] = useState([]);
+  const [earnings, setEarnings]       = useState(null);
+  const [jobLoading, setJobLoading]   = useState(false);
+  const [toggling, setToggling]       = useState(false);
+  const [bannerError, setBannerError] = useState('');
 
-  // Job request countdown
+  const isVerified = workerInfo?.status === 'verified';
+
+  // Job request countdown & optional live GPS coordinates for roaming matching
   const [timeLeft, setTimeLeft] = useState({});
+  const liveCoordsRef = useRef(null);
+
+  const pendingUrl = () => {
+    const c = liveCoordsRef.current;
+    return c ? `/booking/pending?lat=${c.lat}&lng=${c.lng}` : '/booking/pending';
+  };
 
   // Fetch pending jobs
   const fetchJobs = async () => {
+    if (!isVerified) return;
     setJobLoading(true);
+    setBannerError('');
     try {
-      const { data } = await api.get('/booking/pending');
+      const { data } = await api.get(pendingUrl());
       setPendingJobs(data);
-      // Set 5-min countdown per job
       const times = {};
       data.forEach(j => {
-        const created  = new Date(j.createdAt).getTime();
+        const created = new Date(j.createdAt).getTime();
         const remaining = Math.max(0, 300 - Math.floor((Date.now() - created) / 1000));
-        times[j.id]    = remaining;
+        times[j.id] = remaining;
       });
       setTimeLeft(times);
     } catch (err) {
-      console.error(err);
+      if (err.response?.status !== 403) {
+        console.error(err);
+      }
     } finally {
       setJobLoading(false);
     }
   };
 
-  // Fetch earnings summary
-  const fetchEarnings = async () => {
-    try {
-      const { data } = await api.get('/worker/earnings');
-      const earningRows = data.earnings ?? [];
-      const today   = new Date().toDateString();
-      const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
-
-      const todayNet = earningRows
-         .filter(e => new Date(e.createdAt).toDateString() === today)
-         .reduce((s, e) => s + (e.netAmount ?? 0), 0);
-      const weekNet = earningRows
-         .filter(e => new Date(e.createdAt).getTime() >= weekAgo)
-         .reduce((s, e) => s + (e.netAmount ?? 0), 0);
-
-      setEarnings({ total: data.totalNet ?? 0, today: todayNet, week: weekNet });
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
   // Toggle availability API
   const handleToggle = async () => {
+    if (!isVerified) {
+      setBannerError('Complete verification and wait for admin approval before going online.');
+      return;
+    }
     setToggling(true);
+    setBannerError('');
     const next = !isOnline;
     try {
       await api.patch('/worker/availability', { isAvailable: next });
       setIsOnline(next);
-      setAvailability(next);
       if (next) fetchJobs();
     } catch (err) {
-      console.error(err);
+      setBannerError(err.response?.data?.message || 'Unable to update availability.');
     } finally {
       setToggling(false);
     }
   };
 
   useEffect(() => {
-    fetchEarnings();
+    let ignore = false;
+    detectCurrentLocation({ timeout: 4000 }).then((pos) => {
+      if (!ignore && pos) liveCoordsRef.current = pos;
+    });
+    api.get('/worker/earnings').then(res => {
+      if (ignore) return;
+      const data = res.data;
+      const earningRows = data.earnings ?? [];
+      const today = new Date().toDateString();
+      const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+      const todayNet = earningRows
+        .filter(e => new Date(e.createdAt).toDateString() === today)
+        .reduce((s, e) => s + (e.netAmount ?? 0), 0);
+      const weekNet = earningRows
+        .filter(e => new Date(e.createdAt).getTime() >= weekAgo)
+        .reduce((s, e) => s + (e.netAmount ?? 0), 0);
+      setEarnings({ total: data.totalNet ?? 0, today: todayNet, week: weekNet });
+    }).catch(console.error);
+
     refreshActiveBooking();
-    if (isOnline) fetchJobs();
+    if (isOnline && isVerified) {
+      api.get(pendingUrl()).then(res => {
+        if (ignore) return;
+        const data = res.data;
+        setPendingJobs(data);
+        const times = {};
+        data.forEach(j => {
+          const created = new Date(j.createdAt).getTime();
+          const remaining = Math.max(0, 300 - Math.floor((Date.now() - created) / 1000));
+          times[j.id] = remaining;
+        });
+        setTimeLeft(times);
+      }).catch(() => {});
+    }
     const interval = setInterval(() => {
-      if (isOnline) fetchJobs();
+      if (isOnline && isVerified) fetchJobs();
       refreshActiveBooking();
-    }, 10000); // refresh jobs every 10s
-    return () => clearInterval(interval);
+    }, 10000);
+    return () => {
+      ignore = true;
+      clearInterval(interval);
+    };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOnline, refreshActiveBooking]);
+  }, [isOnline, isVerified, refreshActiveBooking]);
 
   // Countdown tick
   useEffect(() => {
@@ -111,7 +140,7 @@ export default function Dashboard() {
 
   const handleAccept = async (job) => {
     try {
-      const { data } = await api.post(`/booking/${job.id}/accept`);
+      await api.post(`/booking/${job.id}/accept`);
       setActiveBooking({
         id:       job.id,
         service:  job.category?.name,
@@ -125,7 +154,7 @@ export default function Dashboard() {
       });
       navigate('/worker/en-route', { state: { bookingId: job.id } });
     } catch (err) {
-      alert(err.response?.data?.message || 'Could not accept booking. It may have been taken.');
+      setBannerError(err.response?.data?.message || 'Could not accept booking. It may have been taken.');
       fetchJobs();
     }
   };
@@ -139,10 +168,6 @@ export default function Dashboard() {
     const s = secs % 60;
     return `${m}:${s.toString().padStart(2, '0')}`;
   };
-
-  const initials = auth.name
-    ? auth.name.split(' ').map(w => w[0]).join('').toUpperCase().slice(0, 2)
-    : 'W';
 
   const workerStatusLabel = {
     accepted:    { label: 'Job Accepted — En Route', color: 'bg-blue-600',  route: '/worker/en-route' },
@@ -194,8 +219,48 @@ export default function Dashboard() {
           </button>
         )}
 
+        {/* Verification / Account Status Banner */}
+        {!isVerified && (
+          <div className={`p-4 rounded-2xl border flex items-center justify-between gap-4 text-xs font-bold ${
+            workerInfo?.status === 'suspended' || workerInfo?.status === 'banned'
+              ? 'bg-red-50 border-red-200 text-red-800'
+              : 'bg-amber-50 border-amber-200 text-amber-900'
+          }`}>
+            <div>
+              <p className="font-extrabold text-sm mb-0.5">
+                {workerInfo?.status === 'suspended' || workerInfo?.status === 'banned'
+                  ? 'Account Suspended'
+                  : workerInfo?.kycRejectedReason
+                  ? 'KYC Rejected — Action Needed'
+                  : 'Pending Admin Verification'}
+              </p>
+              <p className="font-medium opacity-90">
+                {workerInfo?.kycRejectedReason
+                  ? `Reason: ${workerInfo.kycRejectedReason}`
+                  : workerInfo?.status === 'provisional'
+                  ? 'Your KYC & profile are under review. You can go online once approved.'
+                  : 'Contact support to resolve your account status.'}
+              </p>
+            </div>
+            {workerInfo?.status === 'provisional' && (
+              <button
+                onClick={() => navigate('/worker/kyc')}
+                className="shrink-0 bg-amber-600 text-white px-4 py-2 rounded-xl hover:bg-amber-700 transition-colors"
+              >
+                {workerInfo?.kycRejectedReason ? 'Re-upload KYC' : 'View KYC'}
+              </button>
+            )}
+          </div>
+        )}
+
+        {bannerError && (
+          <div className="bg-red-50 border border-red-200 text-red-700 text-xs font-bold p-3 rounded-xl">
+            {bannerError}
+          </div>
+        )}
+
         {/* Offline banner */}
-        {!isOnline && (
+        {isVerified && !isOnline && (
           <div className="bg-amber-50 text-amber-800 font-bold text-xs text-center py-4 rounded-2xl border border-amber-100 flex items-center justify-center gap-2">
             <Zap size={14} className="animate-pulse" />
             Go online to start receiving service requests near you.
@@ -286,6 +351,11 @@ export default function Dashboard() {
                               <p className="text-xs font-bold text-gray-500 uppercase tracking-widest truncate max-w-[160px]">
                                 {job.address}
                               </p>
+                              {job.distanceKm !== null && job.distanceKm !== undefined && (
+                                <span className="text-[10px] font-black text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full ml-1">
+                                  {job.distanceKm} km
+                                </span>
+                              )}
                             </div>
                             {job.problemDesc && (
                               <p className="text-xs text-gray-400 mt-1 italic">"{job.problemDesc}"</p>

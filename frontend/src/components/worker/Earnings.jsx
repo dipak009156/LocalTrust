@@ -13,17 +13,42 @@ export default function Earnings() {
   const [earnings, setEarnings] = useState([]);
   const [loading, setLoading]   = useState(true);
   const [monthOffset, setMonthOffset] = useState(0);
+  const [withdrawing, setWithdrawing] = useState(false);
+  const [payoutMsg, setPayoutMsg]     = useState('');
+  const [payoutErr, setPayoutErr]     = useState('');
 
-  useEffect(() => {
+  const fetchEarnings = () => {
     api.get('/worker/earnings')
       .then(r => {
-        // API returns { totalGross, totalNet, earnings: [] }
         const list = Array.isArray(r.data) ? r.data : (r.data.earnings ?? []);
         setEarnings(list);
       })
       .catch(console.error)
       .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    fetchEarnings();
   }, []);
+
+  const unpaidBalance = earnings.filter(e => !e.paidAt).reduce((s, e) => s + (e.netAmount ?? 0), 0);
+
+  const handleWithdraw = async () => {
+    if (!upiId.trim() || withdrawing) return;
+    setWithdrawing(true);
+    setPayoutErr('');
+    try {
+      const { data } = await api.post('/worker/payout', { upiId: upiId.trim() });
+      setPayoutMsg(`₹${Math.round(data.amount)} sent to ${upiId.trim()} (Ref: ${data.upiRef})`);
+      setShowPayoutModal(false);
+      setUpiId('');
+      fetchEarnings();
+    } catch (err) {
+      setPayoutErr(err.response?.data?.message || 'Payout failed. Try again.');
+    } finally {
+      setWithdrawing(false);
+    }
+  };
 
   const now    = new Date();
   const target = new Date(now.getFullYear(), now.getMonth() - monthOffset, 1);
@@ -81,10 +106,25 @@ export default function Earnings() {
           </div>
         </div>
 
-        <button onClick={() => setShowPayoutModal(true)}
-          className="w-full bg-white text-blue-700 font-black py-4 rounded-2xl shadow-sm border-2 border-blue-50 hover:bg-blue-50 transition-all uppercase tracking-widest text-xs">
-          Request Payout
+        <button
+          onClick={() => { setPayoutErr(''); setShowPayoutModal(true); }}
+          disabled={unpaidBalance <= 0}
+          className={`w-full font-black py-4 rounded-2xl shadow-sm border-2 transition-all uppercase tracking-widest text-xs ${
+            unpaidBalance > 0
+              ? 'bg-white text-blue-700 border-blue-50 hover:bg-blue-50'
+              : 'bg-gray-100 text-gray-400 border-gray-100 cursor-not-allowed'
+          }`}
+        >
+          {unpaidBalance > 0
+            ? `Request Payout (₹${Math.round(unpaidBalance).toLocaleString('en-IN')} available)`
+            : 'No Pending Balance to Withdraw'}
         </button>
+
+        {payoutMsg && (
+          <div className="bg-green-50 border border-green-200 text-green-800 text-xs font-bold p-3.5 rounded-2xl text-center">
+            ✅ {payoutMsg}
+          </div>
+        )}
 
         {/* Transactions */}
         <div>
@@ -135,12 +175,13 @@ export default function Earnings() {
               <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-3 block">UPI ID</label>
               <input type="text" value={upiId} onChange={e => setUpiId(e.target.value)}
                 className="w-full bg-gray-50 border-2 border-transparent rounded-2xl p-5 font-black text-gray-900 outline-none focus:border-blue-700 focus:bg-white transition-all text-lg"
-                placeholder="e.g. 9876543210@okicici" />
-              <p className="text-[10px] text-gray-500 font-bold mt-3">* Payouts are processed within 24 hours.</p>
+                placeholder="e.g. demo@upi" />
+              <p className="text-[10px] text-gray-500 font-bold mt-3">* Simulated payout mode — enter any demo UPI ID to settle escrow balance (no real bank linking required).</p>
             </div>
-            <button onClick={() => { alert('Payout requested!'); setShowPayoutModal(false); }} disabled={!upiId}
-              className={`w-full font-black py-5 rounded-2xl shadow-xl transition-all uppercase tracking-widest text-xs ${upiId ? 'bg-blue-700 text-white shadow-blue-200' : 'bg-gray-100 text-gray-400 cursor-not-allowed shadow-none'}`}>
-              Confirm Withdrawal
+            {payoutErr && <p className="text-red-600 text-xs font-bold mb-4">{payoutErr}</p>}
+            <button onClick={handleWithdraw} disabled={!upiId || withdrawing}
+              className={`w-full font-black py-5 rounded-2xl shadow-xl transition-all uppercase tracking-widest text-xs ${upiId && !withdrawing ? 'bg-blue-700 text-white shadow-blue-200' : 'bg-gray-100 text-gray-400 cursor-not-allowed shadow-none'}`}>
+              {withdrawing ? 'Processing…' : 'Confirm Withdrawal'}
             </button>
           </div>
         </div>

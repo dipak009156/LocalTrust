@@ -1,8 +1,10 @@
 import { useRef, useEffect } from 'react';
-import { useFlow, DEMO_OTP } from '../../store/useFlow';
+import { useFlow } from '../../store/useFlow';
+
+const IS_DEV = import.meta.env.DEV || import.meta.env.VITE_DEMO_MODE === 'true';
 
 export default function OtpStep() {
-  const { phone, otpDigits, otpError, otpShake, loading,
+  const { phone, otpDigits, otpError, otpShake, loading, devOtp, smsFallback, fallbackReason,
           resendTimer, setStep, handleOtpInput, verifyOTP, sendOTP } = useFlow();
   const refs = useRef([]);
   const complete = otpDigits.every(d => d.length === 1);
@@ -22,10 +24,8 @@ export default function OtpStep() {
     }
   };
 
-  // Auto-fill demo OTP
-  const fillDemoOtp = () => {
-    DEMO_OTP.split('').forEach((digit, i) => handleOtpInput(digit, i));
-    setTimeout(() => verifyOTP(), 100);
+  const fillOtp = (code) => {
+    code.split('').forEach((digit, i) => handleOtpInput(digit, i));
   };
 
   return (
@@ -65,7 +65,23 @@ export default function OtpStep() {
         {loading ? 'Verifying...' : 'Verify & Login'}
       </button>
 
-      <div className="text-center text-sm">
+      {(IS_DEV || smsFallback) && devOtp && (
+        <div className="pt-1">
+          <button
+            type="button"
+            onClick={() => fillOtp(devOtp)}
+            className="w-full py-2.5 px-3 text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl hover:bg-emerald-100 transition-colors flex flex-wrap items-center justify-center gap-1.5 shadow-sm"
+          >
+            <span>🔑</span>
+            <code className="font-mono font-bold text-emerald-900 bg-emerald-100 px-1.5 py-0.5 rounded">{devOtp}</code>
+            <span className="text-emerald-700 font-semibold">
+              {smsFallback ? `(${fallbackReason || "didn't have SMS balance"} — tap to fill)` : '(tap to fill generated OTP)'}
+            </span>
+          </button>
+        </div>
+      )}
+
+      <div className="text-center text-sm pt-2">
         {resendTimer > 0
           ? <span className="text-slate-400">Resend OTP in <span className="font-bold text-slate-600">{resendTimer}s</span></span>
           : <button onClick={sendOTP} className="text-blue-600 font-bold hover:underline">Resend OTP</button>

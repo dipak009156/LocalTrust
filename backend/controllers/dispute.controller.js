@@ -1,7 +1,6 @@
 const prisma = require('../lib/prisma');
-const logger  = require('../utils/logger');
+const logger = require('../utils/logger');
 
-// ─── Helper ──────────────────────────────────────────────────────────────────
 const notify = async ({ recipientId, recipientType, bookingId, type, title, body }) => {
     try {
         await prisma.notification.create({
@@ -14,14 +13,14 @@ const notify = async ({ recipientId, recipientType, bookingId, type, title, body
 
 /**
  * POST /api/dispute
- * Customer raises a dispute on a completed booking.
+ * Customer raises a dispute on a booking.
  * Body: { bookingId, reason, userEvidence? }
  */
 const raiseDispute = async (req, res) => {
     try {
         const { bookingId, reason, userEvidence } = req.body;
 
-        if (!bookingId || !reason) {
+        if (!bookingId || !reason?.trim()) {
             return res.status(400).json({ message: 'bookingId and reason are required' });
         }
 
@@ -29,38 +28,35 @@ const raiseDispute = async (req, res) => {
             where: { id: bookingId, userId: req.user.id },
         });
         if (!booking) return res.status(404).json({ message: 'Booking not found' });
-        if (!['completed', 'confirmed'].includes(booking.status)) {
-            return res.status(409).json({ message: 'Can only dispute completed bookings' });
+        if (!['in_progress', 'completed', 'confirmed'].includes(booking.status)) {
+            return res.status(409).json({ message: 'Can only dispute active or completed bookings' });
         }
 
-        // Check not already disputed
         const existing = await prisma.dispute.findUnique({ where: { bookingId } });
         if (existing) return res.status(409).json({ message: 'A dispute already exists for this booking' });
 
-        // Mark booking as disputed + create dispute row (transaction)
         const [updatedBooking, dispute] = await prisma.$transaction([
             prisma.booking.update({
                 where: { id: bookingId },
-                data:  { status: 'disputed' },
+                data: { status: 'disputed' },
             }),
             prisma.dispute.create({
                 data: {
                     bookingId,
-                    reason,
+                    reason: reason.trim(),
                     userEvidence: Array.isArray(userEvidence) ? userEvidence : [],
                 },
             }),
         ]);
 
-        // Notify the worker
         if (booking.workerId) {
             await notify({
-                recipientId:   booking.workerId,
+                recipientId: booking.workerId,
                 recipientType: 'worker',
                 bookingId,
-                type:          'dispute_raised',
-                title:         'Dispute Raised ⚠️',
-                body:          'A customer has raised a dispute on your booking. Please respond within 48 hours.',
+                type: 'dispute_raised',
+                title: 'Dispute Raised ⚠️',
+                body: 'A customer has raised a dispute on your booking. Please respond within 48 hours.',
             });
         }
 
@@ -74,7 +70,7 @@ const raiseDispute = async (req, res) => {
 
 /**
  * GET /api/dispute/:bookingId
- * Returns the dispute for a booking. Accessible by the user or worker on that booking.
+ * Returns the dispute for a booking. Accessible by the user, worker, or admin.
  */
 const getDispute = async (req, res) => {
     try {
@@ -83,12 +79,13 @@ const getDispute = async (req, res) => {
         const booking = await prisma.booking.findUnique({ where: { id: bookingId } });
         if (!booking) return res.status(404).json({ message: 'Booking not found' });
 
-        const isUser   = req.user.role === 'USER'   && booking.userId   === req.user.id;
+        const isUser = req.user.role === 'USER' && booking.userId === req.user.id;
         const isWorker = req.user.role === 'WORKER' && booking.workerId === req.user.id;
-        if (!isUser && !isWorker) return res.status(403).json({ message: 'Forbidden' });
+        const isAdmin = req.user.role === 'ADMIN';
+        if (!isUser && !isWorker && !isAdmin) return res.status(403).json({ message: 'Forbidden' });
 
         const dispute = await prisma.dispute.findUnique({
-            where:   { bookingId },
+            where: { bookingId },
             include: { booking: { include: { category: true, user: { select: { name: true } }, worker: { select: { name: true } } } } },
         });
         if (!dispute) return res.status(404).json({ message: 'Dispute not found' });
@@ -110,7 +107,7 @@ const workerRespond = async (req, res) => {
         const { bookingId } = req.params;
         const { workerResponse, workerEvidence } = req.body;
 
-        if (!workerResponse) return res.status(400).json({ message: 'workerResponse is required' });
+        if (!workerResponse?.trim()) return res.status(400).json({ message: 'workerResponse is required' });
 
         const booking = await prisma.booking.findFirst({
             where: { id: bookingId, workerId: req.user.id },
@@ -125,8 +122,8 @@ const workerRespond = async (req, res) => {
 
         const updated = await prisma.dispute.update({
             where: { bookingId },
-            data:  {
-                workerResponse,
+            data: {
+                workerResponse: workerResponse.trim(),
                 workerEvidence: Array.isArray(workerEvidence) ? workerEvidence : [],
             },
         });

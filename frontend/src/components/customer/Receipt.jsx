@@ -8,10 +8,10 @@ export default function Receipt() {
   const bookingId = location.state?.bookingId;
 
   const [booking, setBooking] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(Boolean(bookingId));
 
   useEffect(() => {
-    if (!bookingId) { setLoading(false); return; }
+    if (!bookingId) return;
     api.get(`/user/bookings/${bookingId}`)
       .then(r => setBooking(r.data))
       .catch(console.error)

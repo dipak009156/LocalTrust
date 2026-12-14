@@ -1,6 +1,5 @@
 import { useNavigate, useLocation } from 'react-router-dom';
-import { useEffect, useState } from 'react';
-import api from '../../utils/api';
+import { useEffect } from 'react';
 
 export default function WorkerFound() {
   const navigate  = useNavigate();

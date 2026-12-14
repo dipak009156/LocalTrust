@@ -1,58 +1,29 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { Canvas } from '@react-three/fiber';
 import HeroScene from '../../scene/HeroScene';
+import { detectCurrentLocation, reverseGeocode } from '../../utils/location';
 
 export default function Hero() {
   const [mode, setMode] = useState(null); // 'live' | 'manual'
   const [locationStatus, setLocationStatus] = useState('idle'); // 'idle' | 'loading' | 'success' | 'error'
   const [address, setAddress] = useState('');
   const [manualAddress, setManualAddress] = useState('');
-  const [coords, setCoords] = useState(null);
 
-  const handleLiveLocation = () => {
+  const handleLiveLocation = async () => {
     setMode('live');
     setLocationStatus('loading');
     setAddress('');
 
-    if (!navigator.geolocation) {
-      setLocationStatus('error');
-      setAddress('Geolocation not supported by your browser.');
+    const detected = await detectCurrentLocation({ timeout: 5000 });
+    if (detected) {
+      const readable = await reverseGeocode(detected.lat, detected.lng, { short: true });
+      setAddress(readable);
+      setLocationStatus('success');
       return;
     }
 
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        const lat = position.coords.latitude;
-        const lng = position.coords.longitude;
-        setCoords({ lat, lng });
-
-        // Reverse geocode using free API
-        fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`)
-          .then(res => res.json())
-          .then(data => {
-            const parts = [];
-            const a = data.address || {};
-            if (a.road) parts.push(a.road);
-            if (a.suburb || a.neighbourhood) parts.push(a.suburb || a.neighbourhood);
-            if (a.city || a.town || a.village) parts.push(a.city || a.town || a.village);
-            if (a.state) parts.push(a.state);
-            const readable = parts.length > 0
-              ? parts.join(', ')
-              : `${lat.toFixed(4)}° N, ${lng.toFixed(4)}° E`;
-            setAddress(readable);
-            setLocationStatus('success');
-          })
-          .catch(() => {
-            setAddress(`${lat.toFixed(4)}° N, ${lng.toFixed(4)}° E`);
-            setLocationStatus('success');
-          });
-      },
-      () => {
-        setLocationStatus('error');
-        setAddress('Unable to fetch location. Please allow location access.');
-      },
-      { enableHighAccuracy: true, timeout: 10000 }
-    );
+    setLocationStatus('error');
+    setAddress('Unable to detect location. Please use "Enter Address" instead.');
   };
 
   const handleManualAddress = () => {

@@ -73,13 +73,14 @@ model User {
   name        String?
   city        String?
   bookerScore Float    @default(5.0)
+  isBanned    Boolean  @default(false)
+  banReason   String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
   bookings      Booking[]
   reviews       Review[]
   favourites    Favourite[]
-  notifications Notification[]
   chatMessages  ChatMessage[]
 }
 
@@ -96,22 +97,22 @@ model Worker {
   aadhaarFront    String?                           // Firebase Storage URL
   aadhaarBack     String?                           // Firebase Storage URL
   aadhaarSelfie   String?                           // Firebase Storage URL
-  aadhaarVerified Boolean      @default(false)
-  policeVerified  Boolean      @default(false)
-  status          WorkerStatus @default(provisional)
-  avgRating       Float        @default(0.0)
-  totalJobs       Int          @default(0)
-  completionRate  Float        @default(100.0)
-  isAvailable     Boolean      @default(false)
-  createdAt       DateTime     @default(now())
-  updatedAt       DateTime     @updatedAt
+  aadhaarVerified   Boolean      @default(false)
+  kycRejectedReason String?
+  policeVerified    Boolean      @default(false)
+  status            WorkerStatus @default(provisional)
+  avgRating         Float        @default(0.0)
+  totalJobs         Int          @default(0)
+  completionRate    Float        @default(100.0)
+  isAvailable       Boolean      @default(false)
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
 
   skills        WorkerSkill[]
   bookings      Booking[]
   reviews       Review[]
   earnings      WorkerEarning[]
   favouritedBy  Favourite[]
-  notifications Notification[]
   chatMessages  ChatMessage[]
 }
 
@@ -315,10 +316,15 @@ model Notification {
   sentAt        DateTime      @default(now())
 
   booking Booking? @relation(fields: [bookingId], references: [id])
-  user    User?    @relation(fields: [recipientId], references: [id], map: "Notification_recipientId_user_fkey")
-  worker  Worker?  @relation(fields: [recipientId], references: [id], map: "Notification_recipientId_worker_fkey")
 
-  @@index([recipientId])
+  @@index([recipientId, recipientType])
+}
+
+// Persistent key-value platform configuration (e.g. commissionRate, alert toggles)
+model PlatformSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
 }
 
 // Master tag list — seeded once, referenced by Review.tags[]

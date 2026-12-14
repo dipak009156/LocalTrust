@@ -4,60 +4,81 @@ import api from '../utils/api';
 const WorkerContext = createContext();
 
 export function WorkerProvider({ children }) {
-  const [isOnline, setIsOnline]           = useState(false);
+  const [isOnline, setIsOnline] = useState(false);
   const [activeBooking, setActiveBooking] = useState(null);
-  const [workerInfo, setWorkerInfo]       = useState({
-    name: '', role: '', rating: 0, jobs: 0, avatar: null,
+  const [workerInfo, setWorkerInfo] = useState({
+    name: '',
+    role: '',
+    rating: 0,
+    jobs: 0,
+    avatar: null,
+    status: 'provisional',
+    aadhaarVerified: false,
+    kycRejectedReason: null,
+  });
+
+  const formatBooking = (b) => ({
+    id: b.id,
+    service: b.category?.name,
+    customer: b.user?.name,
+    phone: b.user?.phone,
+    address: b.address,
+    price: b.finalPrice ?? b.basePrice,
+    lat: b.lat,
+    lng: b.lng,
+    status: b.status,
+    note: b.problemDesc ?? '',
   });
 
   const refreshActiveBooking = useCallback(async () => {
     try {
-      const { data } = await api.get('/worker/jobs');
-      const active = data.find(j => ['accepted', 'in_progress', 'disputed'].includes(j.status));
-      if (active) {
-        const payload = {
-          id:       active.id,
-          service:  active.category?.name,
-          customer: active.user?.name,
-          phone:    active.user?.phone,
-          address:  active.address,
-          price:    active.finalPrice ?? active.basePrice,
-          lat:      active.lat,
-          lng:      active.lng,
-          status:   active.status,
-          note:     active.problemDesc ?? '',
-        };
+      const { data } = await api.get('/worker/active-booking');
+      if (data && ['accepted', 'in_progress', 'disputed'].includes(data.status)) {
+        const payload = formatBooking(data);
         setActiveBooking(payload);
         return payload;
-      } else {
-        setActiveBooking(null);
-        return null;
       }
+      setActiveBooking(null);
+      return null;
     } catch {
       return null;
     }
   }, []);
 
-  // Load real worker profile on mount
   useEffect(() => {
+    let ignore = false;
     api.get('/worker/profile')
       .then(r => {
+        if (ignore) return;
         const w = r.data;
         setIsOnline(w.isAvailable ?? false);
         setWorkerInfo({
-          name:   w.name ?? '',
-          role:   w.skills?.[0]?.category?.name ?? 'Service Provider',
+          name: w.name ?? '',
+          role: w.skills?.[0]?.category?.name ?? 'Service Provider',
           rating: w.avgRating ?? 0,
-          jobs:   w.totalJobs ?? 0,
+          jobs: w.totalJobs ?? 0,
           avatar: w.profilePhoto ?? null,
+          status: w.status ?? 'provisional',
+          aadhaarVerified: Boolean(w.aadhaarVerified),
+          kycRejectedReason: w.kycRejectedReason ?? null,
         });
       })
-      .catch(() => {
-        // Not logged in yet — ignore silently
-      });
+      .catch(() => {});
 
-    refreshActiveBooking();
-  }, [refreshActiveBooking]);
+    api.get('/worker/active-booking')
+      .then(r => {
+        if (ignore) return;
+        const active = r.data;
+        if (active && ['accepted', 'in_progress', 'disputed'].includes(active.status)) {
+          setActiveBooking(formatBooking(active));
+        } else {
+          setActiveBooking(null);
+        }
+      })
+      .catch(() => {});
+
+    return () => { ignore = true; };
+  }, []);
 
   return (
     <WorkerContext.Provider value={{
@@ -71,6 +92,7 @@ export function WorkerProvider({ children }) {
   );
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function useWorker() {
   return useContext(WorkerContext);
 }

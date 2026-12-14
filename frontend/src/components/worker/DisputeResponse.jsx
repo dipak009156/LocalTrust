@@ -51,7 +51,7 @@ export default function DisputeResponse() {
       try {
         const url = await uploadFile(photoFile, 'dispute_evidence', setProgress);
         evidenceUrls = [url];
-      } catch (err) {
+      } catch {
         setError('Photo upload failed. Please try again.');
         setLoading(false);
         setUploading(false);

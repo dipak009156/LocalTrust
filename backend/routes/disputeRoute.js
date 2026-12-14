@@ -1,13 +1,13 @@
 const express = require('express');
-const router  = express.Router();
+const router = express.Router();
 
-const { requireAuth } = require('../middleware/auth');
+const { requireAuth, requireUser, requireWorker } = require('../middleware/auth');
 const { raiseDispute, getDispute, workerRespond } = require('../controllers/dispute.controller');
 
 router.use(requireAuth);
 
-router.post  ('/',                  raiseDispute);     // Customer raises a dispute
-router.get   ('/:bookingId',        getDispute);       // User or Worker views dispute
-router.patch ('/:bookingId/respond', workerRespond);   // Worker submits their response
+router.post ('/',                    requireUser,   raiseDispute);
+router.get  ('/:bookingId',          getDispute);
+router.patch('/:bookingId/respond',  requireWorker, workerRespond);
 
 module.exports = router;

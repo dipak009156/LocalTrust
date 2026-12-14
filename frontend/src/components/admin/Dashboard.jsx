@@ -70,8 +70,6 @@ export default function AdminDashboard() {
     }
   };
 
-  const fmt = (iso) => new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
-
   return (
     <div className="flex flex-col gap-8 relative">
       <div className="flex justify-between items-center">
@@ -206,22 +204,30 @@ export default function AdminDashboard() {
               {/* Aadhaar documents */}
               <div>
                 <h4 className="font-bold text-slate-900 mb-3 text-sm">Uploaded Documents</h4>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-3 gap-3">
                   {selectedWorker.aadhaarFront ? (
                     <a href={selectedWorker.aadhaarFront} target="_blank" rel="noreferrer">
                       <img src={selectedWorker.aadhaarFront} alt="Aadhaar Front"
-                        className="h-32 w-full object-cover rounded-xl border border-slate-200 hover:opacity-80" />
+                        className="h-28 w-full object-cover rounded-xl border border-slate-200 hover:opacity-80" />
                     </a>
                   ) : (
-                    <div className="bg-slate-100 h-32 rounded-xl border-2 border-dashed border-slate-300 flex items-center justify-center text-slate-400 text-xs font-bold">Front — Not Uploaded</div>
+                    <div className="bg-slate-100 h-28 rounded-xl border-2 border-dashed border-slate-300 flex items-center justify-center text-slate-400 text-xs font-bold">Front — Missing</div>
                   )}
                   {selectedWorker.aadhaarBack ? (
                     <a href={selectedWorker.aadhaarBack} target="_blank" rel="noreferrer">
                       <img src={selectedWorker.aadhaarBack} alt="Aadhaar Back"
-                        className="h-32 w-full object-cover rounded-xl border border-slate-200 hover:opacity-80" />
+                        className="h-28 w-full object-cover rounded-xl border border-slate-200 hover:opacity-80" />
                     </a>
                   ) : (
-                    <div className="bg-slate-100 h-32 rounded-xl border-2 border-dashed border-slate-300 flex items-center justify-center text-slate-400 text-xs font-bold">Back — Not Uploaded</div>
+                    <div className="bg-slate-100 h-28 rounded-xl border-2 border-dashed border-slate-300 flex items-center justify-center text-slate-400 text-xs font-bold">Back — Missing</div>
+                  )}
+                  {selectedWorker.aadhaarSelfie ? (
+                    <a href={selectedWorker.aadhaarSelfie} target="_blank" rel="noreferrer">
+                      <img src={selectedWorker.aadhaarSelfie} alt="Selfie"
+                        className="h-28 w-full object-cover rounded-xl border border-slate-200 hover:opacity-80" />
+                    </a>
+                  ) : (
+                    <div className="bg-slate-100 h-28 rounded-xl border-2 border-dashed border-slate-300 flex items-center justify-center text-slate-400 text-xs font-bold">Selfie — Missing</div>
                   )}
                 </div>
               </div>

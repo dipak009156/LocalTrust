@@ -44,10 +44,10 @@ export default function JobInProgress() {
     return () => clearInterval(interval);
   }, [bookingId]);
 
-  // Fetch booking details if not already in context
+  // Fetch booking details using worker endpoint
   useEffect(() => {
     if (bookingId) {
-      api.get(`/user/bookings/${bookingId}`).then(r => setBooking(r.data)).catch(console.error);
+      api.get(`/worker/bookings/${bookingId}`).then(r => setBooking(r.data)).catch(console.error);
     }
   }, [bookingId]);
 
@@ -69,7 +69,9 @@ export default function JobInProgress() {
     if (!bookingId) return navigate('/worker/dashboard');
     try {
       await api.post(`/booking/${bookingId}/cancel`);
-    } catch {}
+    } catch (err) {
+      void err;
+    }
     navigate('/worker/dashboard');
   };
 

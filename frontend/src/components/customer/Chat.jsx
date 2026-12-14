@@ -22,23 +22,29 @@ export default function Chat() {
       .catch(console.error);
   }, [bookingId]);
 
-  const fetchMessages = async () => {
-    if (!bookingId) return;
-    try {
-      const { data } = await api.get(`/booking/${bookingId}/chat`);
-      setMessages(data);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
+    let isMounted = true;
+    const fetchMessages = async () => {
+      if (!bookingId) {
+        if (isMounted) setLoading(false);
+        return;
+      }
+      try {
+        const { data } = await api.get(`/booking/${bookingId}/chat`);
+        if (isMounted) setMessages(data);
+      } catch (err) {
+        console.error(err);
+      } finally {
+        if (isMounted) setLoading(false);
+      }
+    };
+
     fetchMessages();
     const interval = setInterval(fetchMessages, 3000);
-    return () => clearInterval(interval);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => {
+      isMounted = false;
+      clearInterval(interval);
+    };
   }, [bookingId]);
 
   // Scroll to bottom on new messages
@@ -106,10 +112,8 @@ export default function Chat() {
           </div>
         )}
 
-        {messages.map((msg, idx) => {
+        {messages.map((msg) => {
           const isMe = msg.senderRole === 'user';
-          const showTime = idx === messages.length - 1 ||
-            messages[idx + 1]?.senderRole !== msg.senderRole;
 
           return (
             <div key={msg.id} className={`flex ${isMe ? 'justify-end' : 'justify-start'}`}>

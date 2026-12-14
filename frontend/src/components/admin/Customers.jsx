@@ -21,22 +21,34 @@ export default function Customers() {
     (c.phone || '').includes(search)
   );
 
-  const handleToggleStatus = () => {
-    if (selectedCustomer.status === 'Active') {
+  const handleToggleStatus = async () => {
+    if (!selectedCustomer) return;
+    if (!selectedCustomer.isBanned) {
       setShowBanModal(true);
     } else {
-      // TODO: PATCH /admin/customers/:id/unban
-      alert('Customer unbanned.');
-      setSelectedCustomer({ ...selectedCustomer, status: 'Active' });
+      try {
+        const { data } = await api.patch(`/admin/customers/${selectedCustomer.id}/status`, { isBanned: false });
+        setCustomers(prev => prev.map(c => c.id === selectedCustomer.id ? data.customer : c));
+        setSelectedCustomer(data.customer);
+      } catch (err) {
+        alert(err.response?.data?.message || 'Failed to unban customer');
+      }
     }
   };
 
-  const handleConfirmBan = () => {
-    // TODO: PATCH /admin/customers/:id/ban
-    alert(`Customer banned. Reason: ${banReason}`);
-    setShowBanModal(false);
-    setSelectedCustomer({ ...selectedCustomer, status: 'Banned' });
-    setBanReason('');
+  const handleConfirmBan = async () => {
+    try {
+      const { data } = await api.patch(`/admin/customers/${selectedCustomer.id}/status`, {
+        isBanned: true,
+        banReason,
+      });
+      setCustomers(prev => prev.map(c => c.id === selectedCustomer.id ? data.customer : c));
+      setSelectedCustomer(data.customer);
+      setShowBanModal(false);
+      setBanReason('');
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to ban customer');
+    }
   };
 
   return (
@@ -89,8 +101,8 @@ export default function Customers() {
                   <td className="p-4 font-bold text-slate-900">{c._count?.bookings || 0}</td>
                   <td className="p-4 font-medium text-slate-500">{new Date(c.createdAt).toLocaleDateString()}</td>
                   <td className="p-4">
-                    <span className={`px-2.5 py-1 rounded-full text-xs font-bold tracking-wide bg-green-100 text-green-700`}>
-                      Active
+                    <span className={`px-2.5 py-1 rounded-full text-xs font-bold tracking-wide ${c.isBanned ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'}`}>
+                      {c.isBanned ? 'Banned' : 'Active'}
                     </span>
                   </td>
                   <td className="p-4 text-right">
@@ -108,11 +120,7 @@ export default function Customers() {
         </div>
 
         <div className="p-4 border-t border-slate-100 flex justify-between items-center bg-slate-50 text-sm font-semibold text-slate-500">
-          <span>Showing 1-10 of 124</span>
-          <div className="flex gap-2">
-            <button className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100">Prev</button>
-            <button className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100">Next</button>
-          </div>
+          <span>Showing {filtered.length === 0 ? 0 : 1}–{filtered.length} of {customers.length}</span>
         </div>
       </div>
 
@@ -129,10 +137,10 @@ export default function Customers() {
             <div className="p-6 flex-1 overflow-y-auto flex flex-col gap-6">
               <div className="flex items-center gap-4">
                 <div className="w-16 h-16 bg-blue-100 rounded-full flex items-center justify-center text-blue-700 text-xl font-bold">
-                  {selectedCustomer.name.charAt(0)}
+                  {(selectedCustomer.name || 'C').charAt(0).toUpperCase()}
                 </div>
                 <div>
-                  <h3 className="text-xl font-extrabold text-slate-900">{selectedCustomer.name}</h3>
+                  <h3 className="text-xl font-extrabold text-slate-900">{selectedCustomer.name || 'Unnamed Customer'}</h3>
                   <p className="text-sm font-semibold text-slate-500">{selectedCustomer.phone}</p>
                 </div>
               </div>
@@ -157,11 +165,15 @@ export default function Customers() {
             </div>
 
             <div className="p-6 border-t border-slate-100 bg-slate-50">
-              <button 
+              <button
                 onClick={handleToggleStatus}
-                className={`w-full font-bold py-3 rounded-xl border transition-colors bg-white border-red-200 text-red-600 hover:bg-red-50`}
+                className={`w-full font-bold py-3 rounded-xl border transition-colors ${
+                  selectedCustomer.isBanned
+                    ? 'bg-green-600 border-green-600 text-white hover:bg-green-700'
+                    : 'bg-white border-red-200 text-red-600 hover:bg-red-50'
+                }`}
               >
-                Ban Customer
+                {selectedCustomer.isBanned ? 'Unban Customer' : 'Ban Customer'}
               </button>
             </div>
           </div>

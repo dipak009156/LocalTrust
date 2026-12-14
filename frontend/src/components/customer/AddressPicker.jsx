@@ -1,43 +1,53 @@
 import { useNavigate, useLocation } from 'react-router-dom';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { detectCurrentLocation, reverseGeocodeDebounced, searchPlace } from '../../utils/location';
 
 /**
  * AddressPicker — Customer selects service location
  * Uses Leaflet + OpenStreetMap + Nominatim.
+ * Supports:
+ * 1. Fast browser Wi-Fi/GPS geolocation
+ * 2. Automatic IP geolocation fallback for desktop PCs
+ * 3. Area / landmark search input
+ * 4. Click & drag pin on map
  * On confirm → navigates to returnTo route with { lat, lng, address } in state.
- *
- * Caller must pass in location.state: { returnTo, ...restOfState }
- * e.g. navigate('/customer/address-picker', { state: { returnTo: '/customer/book', categoryId, categoryName, price } })
  */
 export default function AddressPicker() {
   const navigate    = useNavigate();
   const location    = useLocation();
 
-  // Whatever the caller passed — we'll forward it back alongside the address
   const { returnTo = '/customer/book', ...callerState } = location.state ?? {};
 
   const mapRef     = useRef(null);
   const leafletMap = useRef(null);
   const markerRef  = useRef(null);
 
-  const [coords,    setCoords]   = useState(null);
-  const [address,   setAddress]  = useState('');
-  const [locating,  setLocating] = useState(false);
-  const [geoError,  setGeoError] = useState('');
+  const [coords,      setCoords]      = useState(null);
+  const [address,     setAddress]     = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [locating,    setLocating]    = useState(false);
+  const [isSearching, setIsSearching] = useState(false);
+  const [geoError,    setGeoError]    = useState('');
 
-  // ── Reverse-geocode helper ────────────────────────────────────────────────
-  const reverseGeocode = async (lat, lng) => {
-    try {
-      const res  = await fetch(
-        `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json`,
-        { headers: { 'Accept-Language': 'en' } },
-      );
-      const data = await res.json();
-      return data.display_name ?? `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
-    } catch {
-      return `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+  // ── Reverse-geocode helper (debounced + cached) ──────────────────────────
+  const updateLocation = useCallback(async (lat, lng, zoom = null) => {
+    setCoords({ lat, lng });
+    if (zoom && leafletMap.current) {
+      leafletMap.current.setView([lat, lng], zoom);
     }
-  };
+    markerRef.current?.setLatLng([lat, lng]);
+    const addr = await reverseGeocodeDebounced(lat, lng);
+    setAddress(addr);
+    return addr;
+  }, []);
+
+  // ── Multi-tier Location Detection ──────────────────────────────────────────
+  const detectLocationSilently = useCallback(async () => {
+    const detected = await detectCurrentLocation({ timeout: 5000 });
+    if (detected) {
+      await updateLocation(detected.lat, detected.lng, detected.source === 'gps' ? 16 : 14);
+    }
+  }, [updateLocation]);
 
   // ── Init Leaflet map ──────────────────────────────────────────────────────
   useEffect(() => {
@@ -52,10 +62,14 @@ export default function AddressPicker() {
     }
 
     import('leaflet').then((L) => {
-      const map = L.map(mapRef.current, { zoomControl: false }).setView([20.5937, 78.9629], 5);
+      if (!mapRef.current || leafletMap.current) return;
+      const initialLat = 19.0760;
+      const initialLng = 72.8777;
+
+      const map = L.map(mapRef.current, { zoomControl: false }).setView([initialLat, initialLng], 12);
 
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: '© OpenStreetMap',
+        attribution: '© OpenStreetMap contributors',
       }).addTo(map);
 
       L.control.zoom({ position: 'bottomright' }).addTo(map);
@@ -68,13 +82,7 @@ export default function AddressPicker() {
         shadowSize: [41, 41],
       });
 
-      const marker = L.marker([20.5937, 78.9629], { icon, draggable: true }).addTo(map);
-
-      const updateLocation = async (lat, lng) => {
-        setCoords({ lat, lng });
-        const addr = await reverseGeocode(lat, lng);
-        setAddress(addr);
-      };
+      const marker = L.marker([initialLat, initialLng], { icon, draggable: true }).addTo(map);
 
       marker.on('dragend', (e) => {
         const { lat, lng } = e.target.getLatLng();
@@ -90,72 +98,52 @@ export default function AddressPicker() {
       leafletMap.current = map;
       markerRef.current  = marker;
 
-      // Auto-detect GPS on mount
-      if (navigator.geolocation) {
-        setLocating(true);
-        navigator.geolocation.getCurrentPosition(
-          async (pos) => {
-            const { latitude: lat, longitude: lng } = pos.coords;
-            map.setView([lat, lng], 16);
-            marker.setLatLng([lat, lng]);
-            await updateLocation(lat, lng);
-            setLocating(false);
-          },
-          (err) => {
-            setLocating(false);
-            if (err.code === 1) {
-              setGeoError('Location access denied. Drop a pin on the map or type your address.');
-            } else {
-              setGeoError('Could not detect location. Drop a pin on the map instead.');
-            }
-          },
-          { enableHighAccuracy: true, timeout: 10000 },
-        );
-      } else {
-        setGeoError('Geolocation is not supported. Drop a pin on the map.');
-      }
+      updateLocation(initialLat, initialLng);
+      detectLocationSilently();
     });
 
     return () => {
       leafletMap.current?.remove();
       leafletMap.current = null;
     };
-  }, []);
+  }, [updateLocation, detectLocationSilently]);
 
-  // ── Manual GPS button ─────────────────────────────────────────────────────
-  const useGPS = () => {
-    if (!navigator.geolocation) {
-      setGeoError('Geolocation not supported by this browser.');
-      return;
-    }
+  const useGPS = async () => {
     setLocating(true);
     setGeoError('');
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const { latitude: lat, longitude: lng } = pos.coords;
-        leafletMap.current?.setView([lat, lng], 17);
-        const L = await import('leaflet');
-        markerRef.current?.setLatLng([lat, lng]);
-        setCoords({ lat, lng });
-        const addr = await reverseGeocode(lat, lng);
-        setAddress(addr);
-        setLocating(false);
-      },
-      (err) => {
-        setLocating(false);
-        if (err.code === 1) {
-          setGeoError('Location permission denied. Please enable it in your browser settings and try again.');
-        } else {
-          setGeoError('Could not get your location. Try again or drop a pin on the map.');
-        }
-      },
-      { enableHighAccuracy: true, timeout: 10000 },
-    );
+
+    const detected = await detectCurrentLocation({ timeout: 6000 });
+    if (detected) {
+      await updateLocation(detected.lat, detected.lng, detected.source === 'gps' ? 16 : 14);
+      setLocating(false);
+      return;
+    }
+
+    setGeoError('GPS signal is unavailable on this device. You can type your area in the search bar or drag the pin on the map.');
+    setLocating(false);
   };
 
-  // ── Confirm — navigate FORWARD to returnTo with full state ────────────────
-  // Using navigate(path, { state }) instead of navigate(-1) because
-  // navigate(-1) ignores the state argument in React Router.
+  // ── Area / Landmark Search ────────────────────────────────────────────────
+  const handleSearch = async (e) => {
+    e?.preventDefault();
+    if (!searchQuery.trim()) return;
+    setIsSearching(true);
+    setGeoError('');
+
+    try {
+      const result = await searchPlace(searchQuery);
+      if (result) {
+        await updateLocation(result.lat, result.lng, 15);
+      } else {
+        setGeoError(`Could not find "${searchQuery}". Please drag the pin on the map or try another search.`);
+      }
+    } catch {
+      setGeoError('Search service temporarily unavailable. Please drag the pin on the map.');
+    } finally {
+      setIsSearching(false);
+    }
+  };
+
   const handleConfirm = () => {
     if (!address) return;
     navigate(returnTo, {
@@ -172,15 +160,16 @@ export default function AddressPicker() {
   return (
     <div className="flex flex-col h-full bg-gray-50 relative">
       {/* Header */}
-      <div className="bg-white px-6 py-5 sticky top-0 z-10 border-b border-gray-100 flex items-center gap-4 shadow-sm">
-        <button onClick={() => navigate(-1)} className="w-10 h-10 flex items-center justify-center rounded-full bg-gray-50 text-gray-900">
+      <div className="bg-white px-6 py-4 sticky top-0 z-10 border-b border-gray-100 flex items-center gap-3 shadow-sm">
+        <button onClick={() => navigate(-1)} className="w-10 h-10 flex items-center justify-center rounded-full bg-gray-50 text-gray-900 hover:bg-gray-100 transition-colors">
           <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 19l-7-7m0 0l7-7m-7 7h18" /></svg>
         </button>
-        <h1 className="text-xl font-extrabold text-gray-900">Select Address</h1>
+        <h1 className="text-xl font-extrabold text-gray-900">Select Service Location</h1>
         <button
+          type="button"
           onClick={useGPS}
           disabled={locating}
-          className="ml-auto flex items-center gap-1.5 text-xs font-bold text-blue-700 bg-blue-50 px-3 py-2 rounded-full border border-blue-100 hover:bg-blue-100 transition-colors disabled:opacity-60"
+          className="ml-auto flex items-center gap-1.5 text-xs font-bold text-blue-700 bg-blue-50 px-3.5 py-2 rounded-full border border-blue-200 hover:bg-blue-100 transition-colors disabled:opacity-60"
         >
           {locating ? (
             <svg className="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
@@ -192,24 +181,36 @@ export default function AddressPicker() {
         </button>
       </div>
 
-      {/* Locating spinner overlay on map */}
-      {locating && (
-        <div className="absolute inset-0 top-[73px] bg-white/60 z-20 flex flex-col items-center justify-center gap-3 pointer-events-none">
-          <div className="w-12 h-12 border-4 border-blue-700 border-t-transparent rounded-full animate-spin" />
-          <p className="text-blue-700 font-bold text-sm">Detecting your location…</p>
-        </div>
-      )}
+      {/* Search Bar */}
+      <div className="bg-white px-6 py-2.5 border-b border-gray-100">
+        <form onSubmit={handleSearch} className="flex gap-2">
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search locality, street, landmark, or city..."
+            className="flex-1 bg-gray-50 border border-gray-300 rounded-xl px-4 py-2 text-sm font-medium focus:border-blue-600 focus:bg-white focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={isSearching || !searchQuery.trim()}
+            className="px-4 py-2 bg-slate-900 text-white rounded-xl text-xs font-bold hover:bg-slate-800 transition-colors disabled:opacity-50"
+          >
+            {isSearching ? '...' : 'Search'}
+          </button>
+        </form>
+      </div>
 
-      {/* Map */}
+      {/* Map View */}
       <div ref={mapRef} className="flex-1" style={{ minHeight: '300px' }} />
 
-      {/* Bottom sheet */}
+      {/* Bottom Sheet */}
       <div className="bg-white rounded-t-3xl p-6 shadow-[0_-10px_40px_rgba(0,0,0,0.1)] relative z-10 -mt-6">
-        <div className="w-12 h-1.5 bg-gray-200 rounded-full mx-auto mb-5" />
-        <h2 className="text-lg font-extrabold text-gray-900 mb-1">Service Location</h2>
+        <div className="w-12 h-1.5 bg-gray-200 rounded-full mx-auto mb-4" />
+        <h2 className="text-base font-extrabold text-gray-900 mb-1">Service Address</h2>
 
         {geoError && (
-          <div className="flex items-start gap-2 bg-amber-50 border border-amber-100 rounded-xl p-3 mb-3 text-xs font-semibold text-amber-800">
+          <div className="flex items-start gap-2 bg-amber-50 border border-amber-200 rounded-xl p-3 mb-3 text-xs font-semibold text-amber-800">
             <span className="text-base shrink-0">⚠️</span>
             <span>{geoError}</span>
           </div>
@@ -219,14 +220,14 @@ export default function AddressPicker() {
           value={address}
           onChange={(e) => setAddress(e.target.value)}
           rows={3}
-          className="w-full bg-gray-50 border border-gray-200 rounded-2xl p-4 text-sm font-semibold text-gray-900 outline-none focus:border-blue-700 resize-none mb-5"
+          className="w-full bg-gray-50 border border-gray-200 rounded-2xl p-3.5 text-sm font-semibold text-gray-900 outline-none focus:border-blue-700 resize-none mb-4"
           placeholder="Drop a pin on the map, tap 'Use My Location', or type your address…"
         />
 
         <button
           onClick={handleConfirm}
           disabled={!address}
-          className={`w-full font-bold py-4 rounded-2xl shadow-lg transition-colors
+          className={`w-full font-bold py-3.5 rounded-2xl shadow-lg transition-colors
             ${address ? 'bg-blue-700 text-white shadow-blue-200 hover:bg-blue-800' : 'bg-gray-200 text-gray-400 cursor-not-allowed'}`}
         >
           Confirm Location

@@ -3,24 +3,41 @@
  * Run: npx prisma db seed
  *
  * Seeds:
- *  - 1 Admin (predefined, never self-registers)
+ *  - Existing operations admin plus fixed demo customer, worker, and admin accounts
  *  - Service categories (parent + leaf) so the home screen has real data
  *  - ReviewTags
+ *  - Representative demo bookings and one dispute for local exploration
  */
 
+require('dotenv').config();
 const { PrismaClient } = require('@prisma/client');
 const prisma = new PrismaClient();
 
+function assertSafeSeedTarget() {
+    if (process.env.NODE_ENV === 'production') {
+        throw new Error('Demo seeding is disabled when NODE_ENV=production.');
+    }
+    if (!process.env.DATABASE_URL) {
+        throw new Error('DATABASE_URL is required before seeding.');
+    }
+    const hostname = new URL(process.env.DATABASE_URL).hostname;
+    const localHosts = new Set(['localhost', '127.0.0.1', '::1', 'postgres']);
+    if (!localHosts.has(hostname) && process.env.ALLOW_REMOTE_DEMO_SEED !== 'true') {
+        throw new Error('Refusing to seed a remote database. Use a local development database or explicitly review ALLOW_REMOTE_DEMO_SEED.');
+    }
+}
+
 async function main() {
+    assertSafeSeedTarget();
     console.log('🌱 Seeding database...');
 
     // ─── Admin ────────────────────────────────────────────────────────────────
     const admin = await prisma.admin.upsert({
-        where:  { phone: '9158146565' },
-        update: { name: 'Ninad Sawant' },
+        where:  { phone: '9000000003' },
+        update: { name: 'Demo Admin' },
         create: {
-            phone: '9158146565',
-            name:  'Ninad Sawant',
+            phone: '9000000003',
+            name:  'Demo Admin',
         },
     });
     console.log(`✅ Admin: ${admin.name} (${admin.phone})`);
@@ -120,10 +137,69 @@ async function main() {
     }
     console.log(`✅ ${tags.length} review tags seeded`);
 
+    // ─── Fixed demo identities ────────────────────────────────────────────────
+    const demoCustomer = await prisma.user.upsert({
+        where: { phone: '9000000001' },
+        update: { name: 'Demo Customer', city: 'Mumbai' },
+        create: { phone: '9000000001', name: 'Demo Customer', city: 'Mumbai' },
+    });
+    const demoWorker = await prisma.worker.upsert({
+        where: { phone: '9000000002' },
+        update: {
+            name: 'Demo Worker', city: 'Mumbai', status: 'verified',
+            aadhaarVerified: true, policeVerified: true, isAvailable: true,
+            homeLat: 19.076, homeLng: 72.8777, avgRating: 4.8, totalJobs: 8,
+        },
+        create: {
+            phone: '9000000002', name: 'Demo Worker', city: 'Mumbai', status: 'verified',
+            aadhaarVerified: true, policeVerified: true, isAvailable: true,
+            homeLat: 19.076, homeLng: 72.8777, avgRating: 4.8, totalJobs: 8,
+        },
+    });
+    const tapCategory = await prisma.serviceCategory.findUnique({ where: { id: 'cat-tap-repair' } });
+    if (!tapCategory) throw new Error('Demo service category cat-tap-repair was not seeded.');
+
+    await prisma.workerSkill.upsert({
+        where: { workerId_categoryId: { workerId: demoWorker.id, categoryId: tapCategory.id } },
+        update: { badge: 'skill_tested', testScore: 95 },
+        create: { workerId: demoWorker.id, categoryId: tapCategory.id, badge: 'skill_tested', testScore: 95 },
+    });
+
+    const demoBookings = [
+        { id: 'demo-booking-pending', status: 'pending', workerId: null, problemDesc: 'Kitchen tap is leaking.' },
+        { id: 'demo-booking-accepted', status: 'accepted', workerId: demoWorker.id, problemDesc: 'Bathroom tap needs a replacement.' },
+        { id: 'demo-booking-completed', status: 'completed', workerId: demoWorker.id, problemDesc: 'Demo completed repair.' },
+        { id: 'demo-booking-disputed', status: 'disputed', workerId: demoWorker.id, problemDesc: 'Demo dispute workflow.' },
+    ];
+    for (const item of demoBookings) {
+        await prisma.booking.upsert({
+            where: { id: item.id },
+            update: {
+                userId: demoCustomer.id, workerId: item.workerId, categoryId: tapCategory.id,
+                status: item.status, problemDesc: item.problemDesc,
+            },
+            create: {
+                id: item.id, userId: demoCustomer.id, workerId: item.workerId,
+                categoryId: tapCategory.id, status: item.status,
+                address: 'Demo address, Mumbai', lat: 19.076, lng: 72.8777,
+                problemDesc: item.problemDesc, basePrice: tapCategory.fixedPrice ?? 249,
+                otpCode: item.status === 'accepted' ? '2468' : null,
+                otpVerified: false,
+            },
+        });
+    }
+    const disputedBooking = await prisma.booking.findUnique({ where: { id: 'demo-booking-disputed' } });
+    await prisma.dispute.upsert({
+        where: { bookingId: disputedBooking.id },
+        update: { reason: 'Demo dispute for admin review.', outcome: 'pending' },
+        create: { bookingId: disputedBooking.id, reason: 'Demo dispute for admin review.', outcome: 'pending' },
+    });
+    console.log(`✅ Demo accounts: customer ${demoCustomer.phone}, worker ${demoWorker.phone}, admin ${admin.phone}`);
+    console.log(`✅ ${demoBookings.length} demo bookings and one pending dispute seeded`);
+
     console.log('\n🎉 Seed complete!');
     console.log('──────────────────────────────');
-    console.log('Admin login:  http://localhost:5173/admin-portal-xk92');
-    console.log('Admin phone:  9999999999');
+    console.log('Local demo OTP is 123456 when DEMO_AUTH_ENABLED=true (non-production only).');
     console.log('──────────────────────────────');
 }
 

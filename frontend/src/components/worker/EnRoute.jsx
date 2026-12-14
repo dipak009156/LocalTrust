@@ -163,8 +163,21 @@ export default function EnRoute() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // ── Push GPS to Firebase RTDB (real or simulated) ─────────────────────────
+  // ── Push GPS to Firebase RTDB + REST backend fallback ──────────────────────
   useEffect(() => {
+    const pushLocation = (lat, lng) => {
+      if (db && bookingId && bookingId !== 'demo-booking') {
+        try {
+          set(dbRef(db, `locations/${bookingId}`), { lat, lng, updatedAt: Date.now() }).catch(() => {});
+        } catch {
+          // Ignore RTDB write errors when unconfigured
+        }
+      }
+      if (bookingId && bookingId !== 'demo-booking') {
+        api.post(`/booking/${bookingId}/location`, { lat, lng }).catch(() => {});
+      }
+    };
+
     if (isSimulating) {
       let step = 0;
       const workerStartLat = booking.lat ? booking.lat - 0.01 : 19.076;
@@ -182,10 +195,8 @@ export default function EnRoute() {
         const lat = workerStartLat + (endLat - workerStartLat) * step;
         const lng = workerStartLng + (endLng - workerStartLng) * step;
 
-        // Update Firebase
-        set(dbRef(db, `locations/${bookingId}`), { lat, lng, updatedAt: Date.now() });
+        pushLocation(lat, lng);
 
-        // Move marker on worker's own map
         if (workerMarker.current && leafletMap.current) {
           workerMarker.current.setLatLng([lat, lng]);
           leafletMap.current.panTo([lat, lng], { animate: true, duration: 0.8 });
@@ -199,21 +210,25 @@ export default function EnRoute() {
     watchIdRef.current = navigator.geolocation.watchPosition(
       (pos) => {
         const { latitude: lat, longitude: lng } = pos.coords;
-        // Push to Firebase so customer's LiveTracking sees it
-        set(dbRef(db, `locations/${bookingId}`), { lat, lng, updatedAt: Date.now() });
-        // Move marker on worker's own map
+        pushLocation(lat, lng);
         if (workerMarker.current && leafletMap.current) {
           workerMarker.current.setLatLng([lat, lng]);
           leafletMap.current.panTo([lat, lng], { animate: true, duration: 0.8 });
         }
       },
       (err) => console.warn('GPS error:', err.message),
-      { enableHighAccuracy: true, maximumAge: 3000, timeout: 10000 },
+      { enableHighAccuracy: false, maximumAge: 5000, timeout: 10000 },
     );
 
     return () => {
       if (watchIdRef.current) navigator.geolocation.clearWatch(watchIdRef.current);
-      remove(dbRef(db, `locations/${bookingId}`));
+      if (db && bookingId && bookingId !== 'demo-booking') {
+        try {
+          remove(dbRef(db, `locations/${bookingId}`)).catch(() => {});
+        } catch {
+          // Ignore RTDB cleanup error
+        }
+      }
     };
   }, [bookingId, isSimulating, booking.lat, booking.lng]);
 

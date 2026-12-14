@@ -44,7 +44,9 @@ export default function DisputeAlert() {
           clearInterval(poller);
           navigate('/worker/dispute-outcome', { state: { bookingId } });
         }
-      } catch {}
+      } catch (err) {
+        void err;
+      }
     }, 10000);
     return () => clearInterval(poller);
   }, [bookingId, navigate]);

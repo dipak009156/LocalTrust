@@ -1,7 +1,13 @@
 import axios from 'axios';
 
+const rawBaseUrl = import.meta.env.VITE_BACKEND_URL || 'http://localhost:4000/api';
+// Defensive protocol sanitization (e.g. cleans accidental http://http:// or remote broken IP)
+const sanitizedBaseUrl = rawBaseUrl
+    .replace(/^https?:\/\/https?:\/\//, 'http://')
+    .trim();
+
 const api = axios.create({
-    baseURL: import.meta.env.VITE_BACKEND_URL || 'http://localhost:4000/api',
+    baseURL: sanitizedBaseUrl || 'http://localhost:4000/api',
     headers: { 'Content-Type': 'application/json' },
 });
 
@@ -20,7 +26,10 @@ api.interceptors.response.use(
     (error) => {
         if (error.response?.status === 401) {
             localStorage.removeItem('lt_token');
-            window.location.href = '/';
+            const authPaths = ['/login', '/join', '/worker-login', '/admin-portal-xk92'];
+            if (!authPaths.includes(window.location.pathname)) {
+                window.location.href = '/';
+            }
         }
         return Promise.reject(error);
     }

@@ -10,6 +10,7 @@ export default function WaitingScreen() {
   const navigate   = useNavigate();
   const location   = useLocation();
   const bookingId  = location.state?.bookingId;
+  const escrow     = location.state?.escrow;
   const pollRef    = useRef(null);
 
   useEffect(() => {
@@ -59,9 +60,14 @@ export default function WaitingScreen() {
         <span className="text-4xl">🔍</span>
       </div>
       <h2 className="text-2xl font-extrabold mb-2 text-center">Finding a trusted worker</h2>
-      <p className="text-blue-200 text-center font-medium mb-8">
+      <p className="text-blue-200 text-center font-medium mb-5">
         Scanning your area for available and verified professionals…
       </p>
+      {escrow?.amount != null && (
+        <div className="bg-white/10 border border-white/20 rounded-2xl px-4 py-2.5 text-xs font-bold text-blue-100 mb-6 text-center">
+          🛡️ ₹{escrow.amount} held safely in simulated escrow ({escrow.razorpayOrderId})
+        </div>
+      )}
       <button
         onClick={() => {
           if (bookingId) api.post(`/booking/${bookingId}/cancel`).catch(() => {});

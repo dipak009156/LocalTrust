@@ -22,23 +22,29 @@ export default function WorkerChat() {
       .catch(console.error);
   }, [bookingId]);
 
-  const fetchMessages = async () => {
-    if (!bookingId) return;
-    try {
-      const { data } = await api.get(`/booking/${bookingId}/chat`);
-      setMessages(data);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
+    let isMounted = true;
+    const fetchMessages = async () => {
+      if (!bookingId) {
+        if (isMounted) setLoading(false);
+        return;
+      }
+      try {
+        const { data } = await api.get(`/booking/${bookingId}/chat`);
+        if (isMounted) setMessages(data);
+      } catch (err) {
+        console.error(err);
+      } finally {
+        if (isMounted) setLoading(false);
+      }
+    };
+
     fetchMessages();
     const interval = setInterval(fetchMessages, 3000);
-    return () => clearInterval(interval);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => {
+      isMounted = false;
+      clearInterval(interval);
+    };
   }, [bookingId]);
 
   useEffect(() => {
@@ -104,7 +110,7 @@ export default function WorkerChat() {
           </div>
         )}
 
-        {messages.map((msg, idx) => {
+        {messages.map((msg) => {
           const isMe = msg.senderRole === 'worker';
 
           return (

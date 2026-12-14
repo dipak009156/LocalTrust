@@ -8,14 +8,11 @@ export default function JobConfirmed() {
   const bookingId = location.state?.bookingId;
 
   const [booking, setBooking] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(Boolean(bookingId));
 
   // Poll for booking status
   useEffect(() => {
-    if (!bookingId) {
-      setLoading(false);
-      return;
-    }
+    if (!bookingId) return;
 
     const fetchBooking = () => {
       api.get(`/worker/bookings/${bookingId}`)
@@ -84,13 +81,13 @@ export default function JobConfirmed() {
               <span>₹{booking?.earning?.grossAmount ?? booking?.basePrice ?? 0}</span>
             </div>
             <div className="flex justify-between text-sm font-semibold text-gray-600">
-              <span>Platform Fee (10%)</span>
-              <span className="text-red-500">-₹{booking?.earning?.commission ?? ((booking?.basePrice ?? 0) * 0.1).toFixed(1)}</span>
+              <span>Platform Fee (15%)</span>
+              <span className="text-red-500">-₹{booking?.earning?.commission ?? ((booking?.finalPrice ?? booking?.basePrice ?? 0) * 0.15).toFixed(1)}</span>
             </div>
             <div className="h-px w-full bg-gray-200 my-1"></div>
             <div className="flex justify-between text-xl font-black text-gray-900">
               <span>Net Received</span>
-              <span className="text-green-600">₹{booking?.earning?.netAmount ?? ((booking?.basePrice ?? 0) * 0.9).toFixed(1)}</span>
+              <span className="text-green-600">₹{booking?.earning?.netAmount ?? ((booking?.finalPrice ?? booking?.basePrice ?? 0) * 0.85).toFixed(1)}</span>
             </div>
           </div>
         </div>

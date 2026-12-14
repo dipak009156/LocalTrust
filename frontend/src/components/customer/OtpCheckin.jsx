@@ -14,29 +14,42 @@ export default function OtpCheckin() {
   const [otp, setOtp]         = useState(null);
   const [loading, setLoading] = useState(true);
 
-  // Poll for booking.otpCode (set when worker accepts)
   useEffect(() => {
-    if (!bookingId) return;
+    let active = true;
+    if (!bookingId) {
+      api.get('/user/bookings/active')
+        .then(r => {
+          if (!active) return;
+          if (r.data?.otpCode) setOtp(String(r.data.otpCode).padStart(4, '0'));
+          setLoading(false);
+        })
+        .catch(() => { if (active) setLoading(false); });
+      return () => { active = false; };
+    }
 
     const fetchOtp = async () => {
       try {
         const { data } = await api.get(`/user/bookings/${bookingId}`);
+        if (!active) return;
         if (data.otpCode) {
           setOtp(String(data.otpCode).padStart(4, '0'));
           setLoading(false);
-          // If job already started, go to in-progress
           if (data.status === 'in_progress') {
             navigate('/customer/job-in-progress', { state: { bookingId } });
           }
         }
       } catch (err) {
         console.error(err);
+        if (active) setLoading(false);
       }
     };
 
     fetchOtp();
     const interval = setInterval(fetchOtp, 3000);
-    return () => clearInterval(interval);
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
   }, [bookingId, navigate]);
 
   return (

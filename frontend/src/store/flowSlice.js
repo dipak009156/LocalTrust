@@ -16,6 +16,9 @@ const initialState = {
   otpError: '',
   otpShake: false,
   resendTimer: 30,
+  devOtp: '',
+  smsFallback: false,
+  fallbackReason: '',
 
   // Profile step (WORKER)
   profile: { name: '', city: '' },
@@ -63,6 +66,17 @@ const flowSlice = createSlice({
     },
     setOtpError(state, action) { state.otpError = action.payload; },
     setOtpShake(state, action) { state.otpShake = action.payload; },
+    setDevOtp(state, action) {
+      if (action.payload && typeof action.payload === 'object') {
+        state.devOtp = action.payload.otp || '';
+        state.smsFallback = Boolean(action.payload.smsFallback);
+        state.fallbackReason = action.payload.fallbackReason || '';
+      } else {
+        state.devOtp = action.payload || '';
+        state.smsFallback = false;
+        state.fallbackReason = '';
+      }
+    },
     tickResend(state) { if (state.resendTimer > 0) state.resendTimer -= 1; },
     resetResend(state) { state.resendTimer = 30; },
     setProfile(state, action) { state.profile = action.payload; },
@@ -98,7 +112,7 @@ const flowSlice = createSlice({
 
 export const {
   setStep, setPhone, validatePhone, setLoading, setPhoneError,
-  goToOtp, handleOtpInput, setOtpError, setOtpShake, tickResend, resetResend,
+  goToOtp, handleOtpInput, setOtpError, setOtpShake, setDevOtp, tickResend, resetResend,
   setProfile, setRadius, setLocation, toggleSkill, startTest, selectAnswer, nextQuestion,
   setKyc, resetFlow,
 } = flowSlice.actions;

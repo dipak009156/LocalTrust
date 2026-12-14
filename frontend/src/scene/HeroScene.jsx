@@ -1,4 +1,4 @@
-import { useRef, useMemo } from 'react'
+import { useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { Float, Text, Sphere, Box } from '@react-three/drei'
 import * as THREE from 'three'
@@ -73,18 +73,17 @@ function BookingCard() {
   )
 }
 
-function Particles() {
-  const count = 50
-  const positions = useMemo(() => {
-    const pos = new Float32Array(count * 3)
-    for (let i = 0; i < count; i++) {
-      pos[i * 3] = (Math.random() - 0.5) * 10
-      pos[i * 3 + 1] = (Math.random() - 0.5) * 10
-      pos[i * 3 + 2] = (Math.random() - 0.5) * 10
-    }
-    return pos
-  }, [])
+const PARTICLE_COUNT = 50;
+const PARTICLE_POSITIONS = new Float32Array(PARTICLE_COUNT * 3);
+for (let i = 0; i < PARTICLE_COUNT; i++) {
+  const angle = (i / PARTICLE_COUNT) * Math.PI * 2;
+  const radius = 2 + (i % 5) * 0.8;
+  PARTICLE_POSITIONS[i * 3]     = Math.cos(angle) * radius;
+  PARTICLE_POSITIONS[i * 3 + 1] = Math.sin(angle * 2) * 2;
+  PARTICLE_POSITIONS[i * 3 + 2] = Math.sin(angle) * radius - 2;
+}
 
+function Particles() {
   const pointsRef = useRef()
 
   useFrame((state) => {
@@ -97,8 +96,8 @@ function Particles() {
       <bufferGeometry>
         <bufferAttribute
           attach="attributes-position"
-          count={count}
-          array={positions}
+          count={PARTICLE_COUNT}
+          array={PARTICLE_POSITIONS}
           itemSize={3}
         />
       </bufferGeometry>

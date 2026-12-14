@@ -86,6 +86,7 @@ const getActiveBooking = async (req, res) => {
             include: {
                 category: { select: { name: true, iconUrl: true } },
                 worker:   { select: { id: true, name: true, phone: true, profilePhoto: true, avgRating: true } },
+                escrow:   { select: { status: true, amount: true, razorpayOrderId: true, razorpayPaymentId: true } },
             },
             orderBy: { createdAt: 'desc' },
         });

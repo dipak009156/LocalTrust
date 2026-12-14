@@ -1,4 +1,4 @@
-import { useFlow, DEMO_PHONE, DEMO_OTP } from '../../store/useFlow';
+import { useFlow } from '../../store/useFlow';
 
 export default function PhoneStep() {
   const { phone, phoneValid, phoneError, loading, role,
